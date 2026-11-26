@@ -14,7 +14,7 @@ thiserror = "2.0.11"
 # 错误处理
 anyhow = "1.0.95"
 # 高性能异步运行时
-tokio = { version = "1.43.0", features = ["full"] }
+tokio = { version = "=1.53.3", features = ["full"] }
 # 日志框架
 log = "0.4.25"
 tracing-subscriber = { version = "0.3.19", features = ["chrono","env-filter"] }
