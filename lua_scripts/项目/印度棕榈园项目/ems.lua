@@ -2,14 +2,14 @@
 -- 结构与 万润.lua 一致（collect_routes + register_downlinks），点号直接沿用各点表的序号，不做重映射：
 --   PCS（英博 125kW，config/pcs/PCS_英博_125.xlsx）
 --     遥测 1..179      -> /pds/pcs/0/yc
---     遥信 1000..1015  -> /pds/pcs/0/yx（附通信状态 65535 与故障元数据）
+--     遥信 1000..1015  -> /pds/pcs/0/yx（附通信状态 65535）
 --     遥调回读 2000..2042 -> /pds/pcs/0/yt
 --     下发 /asw/pcs/0/setyt -> dc.dispatch(pcs, 2000..2042, 值)
 --     下发 /asw/pcs/0/setyk -> dc.dispatch(pcs, 3000..3015, 值)（遥控，仅下发不回读）
 --   BAU（高泰昊能，config/bms/BAU_高泰昊能.xlsx）：目前读取的是簇数据（单簇，簇号 0），堆级点位暂不接入，
 --   按簇 topic 上送（与万润 BCU 簇一致）：
 --     遥测 100..133、2034..2035 -> /pds/bank/0/rack/0/yc
---     状态/告警 2000..2033      -> /pds/bank/0/rack/0/yx（附通信状态与告警位）
+--     状态/告警 2000..2033      -> /pds/bank/0/rack/0/yx（附通信状态）
 --     遥调回读 10000..10123     -> /pds/bank/0/rack/0/yt
 --     下发 /asw/bank/0/rack/0/setyt -> dc.dispatch(bau, 10000..10123, 值)
 --     未上送：TMS 5000..5010（堆级/热管理，待堆接入时再定 topic）
@@ -25,8 +25,6 @@ local M = {}
 M.MOD = MOD
 M.HOST = "127.0.0.1"
 M.PORT = 1883
--- 必须为 true：否则 collect_routes 之后引擎还会继续走奥林波斯固定的 CRD/PCS/BANK 上送流程
-M.USE_GENERIC_ROUTES = true
 
 -- dev 必须与 config.json 中 devices 的设备ID（或 Lua 脚本 dc.register 的 dev_id）一致
 local PCS_DEV = "pcs"
@@ -69,7 +67,7 @@ local function pick_points(raw, first, last)
     local result = {}
     for _, point in ipairs(raw or {}) do
         if in_range(point.id, first, last) and point.value ~= nil then
-            table.insert(result, { id = point.id, value = point.value, faults = point.faults })
+            table.insert(result, { id = point.id, value = point.value })
         end
     end
     return result
@@ -82,32 +80,13 @@ local function pick_ranges(raw, ranges)
         if point.value ~= nil then
             for _, r in ipairs(ranges) do
                 if in_range(point.id, r[1], r[2]) then
-                    table.insert(result, { id = point.id, value = point.value, faults = point.faults })
+                    table.insert(result, { id = point.id, value = point.value })
                     break
                 end
             end
         end
     end
     return result
-end
-
--- 只提取 [first,last] 范围内有活动故障位的点的故障元数据，不带 value。
--- PCS 的故障字在遥测号段里，而引擎只在 include_faults=true 的路由上带 _faults；
--- 这里把它们挂到 yx 路由，既不改变 yc 的载荷，也不让告警丢失（value 为空时引擎只会输出 _faults，不会写点值）。
-local function pick_faults(raw, first, last)
-    local result = {}
-    for _, point in ipairs(raw or {}) do
-        if in_range(point.id, first, last) and type(point.faults) == "table" and #point.faults > 0 then
-            table.insert(result, { id = point.id, faults = point.faults })
-        end
-    end
-    return result
-end
-
-local function append_all(dst, src)
-    for _, point in ipairs(src) do
-        table.insert(dst, point)
-    end
 end
 
 local function comm_status_point(raw)
@@ -137,19 +116,18 @@ function M.collect_routes()
         table.insert(routes, { topic = PCS_TOPIC_YC, points = pcs_yc })
     end
     local pcs_yx = pick_points(pcs_raw, PCS_YX_FIRST, PCS_YX_LAST)
-    append_all(pcs_yx, pick_faults(pcs_raw, PCS_YC_FIRST, PCS_YC_LAST))
     table.insert(pcs_yx, comm_status_point(pcs_raw))
-    table.insert(routes, { topic = PCS_TOPIC_YX, points = pcs_yx, include_faults = true })
+    table.insert(routes, { topic = PCS_TOPIC_YX, points = pcs_yx })
     local pcs_yt = pick_points(pcs_raw, PCS_YT_FIRST, PCS_YT_LAST)
     if #pcs_yt > 0 then
         table.insert(routes, { topic = PCS_TOPIC_YT, points = pcs_yt })
     end
 
-    -- BAU 簇：按点号分段拆成 rack/{n}/yx|yc|yt 三个 topic，yx 附带通信状态字与告警位
+    -- BAU 簇：按点号分段拆成 rack/{n}/yx|yc|yt 三个 topic，yx 附带通信状态字
     local bau_raw = dc.read_all(BAU_DEV) or {}
     local bau_yx = pick_ranges(bau_raw, BAU_YX_RANGES)
     table.insert(bau_yx, comm_status_point(bau_raw))
-    table.insert(routes, { topic = BAU_TOPIC_YX, points = bau_yx, include_faults = true })
+    table.insert(routes, { topic = BAU_TOPIC_YX, points = bau_yx })
     local bau_yc = pick_ranges(bau_raw, BAU_YC_RANGES)
     if #bau_yc > 0 then
         table.insert(routes, { topic = BAU_TOPIC_YC, points = bau_yc })
@@ -202,5 +180,69 @@ function M.register_downlinks(conn)
         handle_set_yt(BAU_DEV, BAU_YT_FIRST, BAU_YT_LAST, payload)
     end)
 end
+
+-- ===================== MQTT 连接与上送 =====================
+-- 新版引擎不再有 _engine.lua 代为连接，脚本需自行连接、订阅下行并定时上送。
+
+local PUBLISH_INTERVAL_MS = 1000
+
+---@type MqttConn
+local conn = nil
+
+-- 点列表 -> {"id": value, ...}；key 显式转 string，防止被 json 编码为数组。
+local function to_payload(points)
+    local result = {}
+    for _, p in ipairs(points or {}) do
+        if p.id ~= nil and p.value ~= nil then
+            result[tostring(p.id)] = p.value
+        end
+    end
+    return result
+end
+
+local function connect_mqtt()
+    while true do
+        local c, err = mqtt.connect({
+            host = M.HOST,
+            port = M.PORT,
+            max_packet_size = 1024 * 256,
+        })
+        if c then
+            local ok, sub_err = pcall(M.register_downlinks, c)
+            if not ok then
+                log.warn("mqtt 订阅下行 topic 失败: " .. tostring(sub_err))
+            end
+            conn = c
+            log.info("mqtt 连接成功: " .. M.HOST .. ":" .. M.PORT)
+            return
+        end
+        log.warn("mqtt 连接失败: " .. tostring(err) .. "，5秒后重试")
+        wait(5000)
+    end
+end
+
+task.spawn(connect_mqtt)
+
+timer.every(PUBLISH_INTERVAL_MS, function()
+    if not conn then
+        log.warn("mqtt 未连接，跳过本次上送")
+        return
+    end
+    local ok, routes = pcall(M.collect_routes)
+    if not ok then
+        log.warn("采集路由执行失败: " .. tostring(routes))
+        return
+    end
+    for _, route in ipairs(routes or {}) do
+        if route.topic and route.points then
+            local ok_pub, err = pcall(function()
+                conn:publish(route.topic, to_payload(route.points))
+            end)
+            if not ok_pub then
+                log.warn("mqtt 上送失败 topic=" .. route.topic .. ": " .. tostring(err))
+            end
+        end
+    end
+end)
 
 return M
