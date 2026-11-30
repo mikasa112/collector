@@ -622,6 +622,8 @@ end
 
 --- 处理云端下行控制消息，从 topic 解析 sn 反查目标设备
 local function handle_downlink(topic, payload)
+    -- 先打印原始下行报文，解析失败/设备无法识别时也能看到
+    log.info("mqtt 收到云端下行 topic=" .. tostring(topic) .. " payload=" .. tostring(payload))
     local sn = topic:match("^/gateway/prod/v1/([^/]+)/down$")
     local dev_id = sn and SN_TO_DEV[sn]
     if not dev_id then
@@ -629,7 +631,6 @@ local function handle_downlink(topic, payload)
         return
     end
     local ok, msg = pcall(json.decode, payload)
-    log.info(payload)
     if not ok or type(msg) ~= "table" then
         log.warn("mqtt 下行消息解析失败 dev=" .. dev_id .. ": " .. tostring(msg))
         return
@@ -638,6 +639,7 @@ local function handle_downlink(topic, payload)
         log.warn("mqtt 下行消息格式错误 dev=" .. dev_id .. ": " .. tostring(payload))
         return
     end
+    local issued = {}
     for _, item in ipairs(msg.data) do
       -- 计划曲线不是 dc 数据点，单独走数据库写入
       if dev_id == PLAN_CURVE_DEV
@@ -664,9 +666,29 @@ local function handle_downlink(topic, payload)
             local ok2, err = pcall(dc.dispatch, dev_id, id, item.value)
             if not ok2 then
                 log.warn("mqtt 下行下发失败 dev=" .. dev_id .. " id=" .. id .. ": " .. tostring(err):match("^[^\n]*"))
+            else
+                local key = type(item.key) == "string" and item.key or nil
+                if not key then
+                    local okp, point = pcall(dc.read, dev_id, id)
+                    key = okp and point and point.key or nil
+                end
+                issued[#issued + 1] = { id = id, key = key, value = item.value }
             end
         end
       end
+    end
+    -- 下发成功的点立即回传云端作为确认
+    if #issued > 0 and conn then
+        local okp, perr = pcall(function()
+            conn:compressed_publish(up_topic(sn), {
+                sn        = sn,
+                timestamp = os.time(),
+                data      = issued,
+            }, nil, 3)
+        end)
+        if not okp then
+            log.warn("下发点回传失败 dev=" .. dev_id .. ": " .. tostring(perr))
+        end
     end
 end
 
