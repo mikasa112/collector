@@ -47,18 +47,17 @@ rumqttc = "0.25.1"
 tokio-serial = "5.4.5"
 
 
-
-[profile.release]
-# 去除调试信息
-strip = true
-# 启用链接时优化
-lto = true
-# 最大运行时优化
-opt-level = 3
-# 发生panic终止程序, 可减少程序体积
-panic = "abort"
-# 限制代码生成单元为1, 可提高运行效率并减少程序体积
-codegen-units = 1
+# [profile.release]
+# # 去除调试信息
+# strip = true
+# # 启用链接时优化
+# lto = true
+# # 最大运行时优化
+# opt-level = 3
+# # 发生panic终止程序, 可减少程序体积
+# panic = "abort"
+# # 限制代码生成单元为1, 可提高运行效率并减少程序体积
+# codegen-units = 1
 
 # 火焰图专用 profile：保留调试符号，其余与 release 一致
 [profile.profiling]
