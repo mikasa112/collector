@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use bytes::Bytes;
 use rumqttc::{AsyncClient, ClientError, Event, EventLoop, MqttOptions, Packet, QoS};
@@ -107,7 +107,10 @@ impl MqttClient {
 
     pub async fn stop(&self) -> Result<(), MqttClientError> {
         let _ = self.watch_tx.send(true);
-        self.client.disconnect().await?;
+        // The request queue can be full while the broker is disconnected.
+        if !matches!(time::timeout(Duration::from_secs(1), self.client.disconnect()).await, Ok(Ok(()))) {
+            warn!("Could not enqueue MQTT disconnect request");
+        }
         let mut task_guard = self.tasks.lock().await;
         for mut handle in task_guard.drain(..) {
             tokio::select! {
@@ -129,6 +132,7 @@ async fn publisher(
     override_store: MqttOverrideStore,
 ) {
     let mut ticker = time::interval(Duration::from_secs(1));
+    let mut failed_topics = HashSet::new();
     loop {
         select! {
             changed = publish_stop_rx.changed() => {
@@ -139,7 +143,7 @@ async fn publisher(
                 }
             }
             _ = ticker.tick() => {
-                publish_routes_task(&client, &publish_routes, &override_store)
+                publish_routes_task(&client, &publish_routes, &override_store, &mut failed_topics)
                     .await;
             }
         }
@@ -153,21 +157,7 @@ async fn receiver(
     mut watch_rx: watch::Receiver<bool>,
     mut eventloop: EventLoop,
 ) {
-    if !mqtt_yt.is_empty()
-        && let Err(e) = event_client
-            .subscribe(mqtt_yt.as_str(), QoS::AtLeastOnce)
-            .await
-    {
-        error!("mqtt subscribe yt error: {:?}", e);
-    }
-    if !mqtt_yk.is_empty()
-        && mqtt_yk != mqtt_yt
-        && let Err(e) = event_client
-            .subscribe(mqtt_yk.as_str(), QoS::AtLeastOnce)
-            .await
-    {
-        error!("mqtt subscribe yk error: {:?}", e);
-    }
+    let mut last_error_log: Option<time::Instant> = None;
     loop {
         select! {
             changed = watch_rx.changed() => {
@@ -179,6 +169,22 @@ async fn receiver(
             }
             event = eventloop.poll() => {
                 match event {
+                    Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                        last_error_log = None;
+                        // Do not block polling while waiting for space in the request queue.
+                        let client = event_client.clone();
+                        let topics = [mqtt_yt.clone(), mqtt_yk.clone()];
+                        tokio::spawn(async move {
+                            for (index, topic) in topics.iter().enumerate() {
+                                if topic.is_empty() || (index == 1 && topic == &topics[0]) {
+                                    continue;
+                                }
+                                if let Err(e) = client.subscribe(topic, QoS::AtLeastOnce).await {
+                                    error!("mqtt subscribe error for topic {}: {}", topic, e);
+                                }
+                            }
+                        });
+                    }
                     Ok(Event::Incoming(Packet::Publish(p))) => {
                         if let Err(e) = handle_incoming_publish(
                             p.topic.as_str(),
@@ -189,8 +195,16 @@ async fn receiver(
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        error!("mqtt error: {:?}", e);
-                        break;
+                        if last_error_log.is_none_or(|last| last.elapsed() >= Duration::from_secs(60)) {
+                            error!("mqtt error: {:?}; retrying", e);
+                            last_error_log = Some(time::Instant::now());
+                        }
+                        select! {
+                            _ = time::sleep(Duration::from_secs(5)) => {}
+                            changed = watch_rx.changed() => {
+                                if changed.is_err() || *watch_rx.borrow() { break; }
+                            }
+                        }
                     }
                 }
             }
@@ -313,6 +327,7 @@ async fn publish_routes_task(
     client: &AsyncClient,
     routes: &[MqttRoute],
     override_store: &MqttOverrideStore,
+    failed_topics: &mut HashSet<String>,
 ) {
     for route in routes {
         for rule in &route.rules {
@@ -338,7 +353,11 @@ async fn publish_routes_task(
                     .publish(rule.topic.as_str(), QoS::AtLeastOnce, false, data)
                     .await;
                 if let Err(e) = result {
-                    error!("MQTT push error:{}", e);
+                    if failed_topics.insert(rule.topic.clone()) {
+                        error!("MQTT push error for topic {}: {}", rule.topic, e);
+                    }
+                } else {
+                    failed_topics.remove(&rule.topic);
                 }
             }
         }
