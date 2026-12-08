@@ -433,13 +433,26 @@ function Engine.start(project)
                 -- to_payload 会返回空表，导致这条消息发出去永远是空 payload。
                 local cell_vol_pt = utils.find(raw_yc, function(p) return p.id == start_yc + 45 end)
                 local cell_temp_pt = utils.find(raw_yc, function(p) return p.id == start_yc + 46 end)
-                if cell_vol_pt or cell_temp_pt then
+                -- 单体温度扩展点 (21047, 偏移47)，与 21046 合并后统一以 506 上送
+                local cell_temp_ex_pt = utils.find(raw_yc, function(p) return p.id == start_yc + 47 end)
+                if cell_vol_pt or cell_temp_pt or cell_temp_ex_pt then
                     local cell_data = {}
                     if cell_vol_pt and cell_vol_pt.value ~= nil then
                         table.insert(cell_data, { id = 500, value = cell_vol_pt.value })
                     end
-                    if cell_temp_pt and cell_temp_pt.value ~= nil then
-                        table.insert(cell_data, { id = 506, value = cell_temp_pt.value })
+                    -- 21046 与 21047(扩展) 合并为完整单体温度，统一用 506 上送
+                    local temp_val = cell_temp_pt and cell_temp_pt.value or nil
+                    local ex_val = cell_temp_ex_pt and cell_temp_ex_pt.value or nil
+                    if type(temp_val) == "table" and type(ex_val) == "table" then
+                        local merged = {}
+                        for _, v in ipairs(temp_val) do merged[#merged + 1] = v end
+                        for _, v in ipairs(ex_val) do merged[#merged + 1] = v end
+                        temp_val = merged
+                    elseif temp_val == nil then
+                        temp_val = ex_val
+                    end
+                    if temp_val ~= nil then
+                        table.insert(cell_data, { id = 506, value = temp_val })
                     end
                     publish("/pds/bank/" .. bank_index .. "/cell/" .. i .. "/yc", cell_data)
                 end
