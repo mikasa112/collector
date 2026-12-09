@@ -28,6 +28,7 @@ CFLAGS_aarch64_unknown_linux_musl = "-idirafter /usr/aarch64-linux-gnu/include"
 BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_musl = "-nostdinc -isystem /usr/aarch64-linux-musl/lib/musl/include -idirafter /usr/aarch64-linux-gnu/include"
 CFLAGS_x86_64_unknown_linux_musl = "-idirafter /usr/include"
 BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_musl = "-nostdinc -isystem /usr/lib/musl/include -idirafter /usr/include"
+BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_gnu = "--target=x86_64-unknown-linux-gnu -m64"
 
 # The final link step for x86_64-unknown-linux-musl otherwise falls back to
 # plain `cc` (the host's glibc gcc), which resolves `-lm`/`-lc` against the
