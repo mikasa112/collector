@@ -93,10 +93,11 @@ local ERR_BITS = { [0] = "数据非法", [1] = "无请求数据项", [2] = "密�
 
 --- 把引擎返回的 "电表异常: 0xNN" 翻译成 B.3.2 的错误含义
 local function explain_err(err)
-    local code = tonumber(tostring(err):match("电表异常: 0x(%x+)"), 16)
-    if not code then
+    local hex = tostring(err):match("电表异常: 0x(%x+)")
+    if not hex then
         return tostring(err)
     end
+    local code = tonumber(hex, 16)
     local parts = {}
     for bit = 0, 3 do
         if code & (1 << bit) ~= 0 then
@@ -128,6 +129,13 @@ local function send_control(def)
     local c = ensure_conn()
     if not c then
         return nil, "未连接"
+    end
+    -- 每次远程分闸前从本机读取实际闸位，拒绝重放已执行或状态不明确的指令。
+    if def == CONTROLS.remoteTrip then
+        local status, err = c:read_raw(0x04000501)
+        if not status or #status ~= 1 or ((status[1] >> 5) & 0x03) ~= 0 then
+            return nil, err or "未确认断路器处于合闸"
+        end
     end
     local cc = CONFIG.control
     local data = {}

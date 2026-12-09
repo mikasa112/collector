@@ -13,7 +13,7 @@
 --     遥调回读 10000..10123     -> /pds/bank/0/rack/0/yt
 --     下发 /asw/bank/0/rack/0/setyt -> dc.dispatch(bau, 10000..10123, 值)
 --     未上送：TMS 5000..5010（堆级/热管理，待堆接入时再定 topic）
---   智能断路器（Lua 脚本设备 breaker，lua_scripts/印尼棕榈园区EMS_智能断路器.lua，只读）
+--   智能断路器（Lua 脚本设备 breaker1，遥控由采集引擎的通用 MQTT 下行处理）
 --     遥测 1..21 -> /pds/breaker/0/yc；状态字及位域 22..27 -> /pds/breaker/0/yx（附通信状态）
 
 MOD = {
@@ -49,7 +49,7 @@ local BAU_YC_RANGES = { { 100, 133 }, { 2034, 2035 } }
 local BAU_YX_RANGES = { { 2000, 2033 } }
 local BAU_YT_FIRST, BAU_YT_LAST = 10000, 10123
 
-local BREAKER_DEV = "breaker"
+local BREAKER_DEV = "breaker1"
 local BREAKER_TOPIC_YC = "/pds/breaker/0/yc"
 local BREAKER_TOPIC_YX = "/pds/breaker/0/yx"
 local BREAKER_YC_FIRST, BREAKER_YC_LAST = 1, 21
@@ -137,7 +137,7 @@ function M.collect_routes()
         table.insert(routes, { topic = BAU_TOPIC_YT, points = bau_yt })
     end
 
-    -- 智能断路器（Lua 脚本设备，只读）
+    -- 智能断路器遥测与遥信上送
     local breaker_raw = dc.read_all(BREAKER_DEV) or {}
     local breaker_yc = pick_points(breaker_raw, BREAKER_YC_FIRST, BREAKER_YC_LAST)
     if #breaker_yc > 0 then
