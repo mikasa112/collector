@@ -9,7 +9,6 @@ use std::{sync::Arc, time::Duration};
 use collector_core::{
     center::data_center,
     core::point::{DataPoint, DownDataPoint, Val},
-    field::field_registry,
     runtime::{core::get_runtime, emu::PowerGuardConfig},
 };
 
@@ -80,9 +79,7 @@ impl Strategy for PowerGuardRuntime {
 
         if let Some(requested) = self.guard.pending_redispatch(data_center()) {
             tracing::info!("[功率保护] 工况变化, 重新下发有功功率请求值 {requested}");
-            field_registry()
-                .dispatch(self.guard.field_key(), Val::F64(requested))
-                .await?;
+            self.guard.redispatch(requested).await?;
         }
         Ok(())
     }

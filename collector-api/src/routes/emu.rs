@@ -15,6 +15,15 @@ pub(crate) fn router() -> Router {
                 ),
         )
         .push(
+            Router::with_path("coordinator")
+                .get(handlers::emu::coordinator)
+                .push(
+                    Router::new()
+                        .hoop(require_role(Role::Admin))
+                        .post(handlers::emu::set_coordinator),
+                ),
+        )
+        .push(
             Router::with_path("power_guard")
                 .get(handlers::emu::power_guard)
                 .push(

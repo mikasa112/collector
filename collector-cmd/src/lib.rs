@@ -8,18 +8,18 @@ use collector_core::config;
 use collector_core::config::config_provider::{config_provider, init_config_provider};
 use collector_core::dev::can_bus::SharedCanBus;
 use collector_core::dev::manager::DevManager;
-use collector_core::dock::mqtt::client::MqttClient;
 #[cfg(target_os = "linux")]
 use collector_core::dock::iec104::Iec104Server;
 use collector_core::dock::modbus::ModbusServer;
+use collector_core::dock::mqtt::client::MqttClient;
 use collector_core::runtime::core::get_runtime;
 use collector_core::shutdown::ShutdownManager;
 use collector_core::utils::database::close_database;
 use collector_core::utils::database::{DatabaseConfig, init_database};
 use collector_core::utils::eg25::{Eg25Info, Eg25Poller};
 use collector_core::utils::taos::init_taos;
+use collector_engine::emu::core::Emu;
 use collector_engine::mod_engine::ScriptManager;
-use collector_engine::{coordinator::Coordinator, emu::core::Emu};
 use tokio::sync::{Mutex, watch};
 use tracing::error;
 use tracing_error::ErrorLayer;
@@ -127,16 +127,8 @@ async fn build_dev_manager(
             .add_device(Arc::new(Mutex::new(Box::new(emu))))
             .await;
     }
-
-    let coordinator = &config_provider().program().coordinator;
-    if coordinator.enable {
-        match Coordinator::new(coordinator) {
-            Ok(c) => {
-                manager.add_device(Arc::new(Mutex::new(Box::new(c)))).await;
-            }
-            Err(e) => error!("协调控制器配置错误: {}", e),
-        }
-    }
+    // 协调控制（AGC/AVC）已并入 EMU，由 program.emu.strategies.coordinator 控制，
+    // 在 Emu::new 内部按需注册，这里不再单独构建虚拟设备
 
     manager
 }

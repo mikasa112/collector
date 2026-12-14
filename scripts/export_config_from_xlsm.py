@@ -24,24 +24,29 @@ def main() -> int:
     workbook = XlsmWorkbook(source)
     project = parse_project_sheet(workbook.sheet_rows("project"))
     project["program"] = parse_program_sheet(workbook.sheet_rows("program"))
+    migrate_legacy_coordinator(project["program"])
+    emu = project["program"].get("emu")
     members = parse_coordinator_members(
         find_optional_sheet_rows(workbook, COORDINATOR_MEMBER_SHEETS)
     )
-    coordinator = project["program"].get("coordinator")
-    if coordinator is not None and "members" in coordinator:
+    coordinator = (emu or {}).get("coordinator")
+    if isinstance(coordinator, dict) and "members" in coordinator:
         # program 表里只能写标量；members 是对象数组，写成单元格文本会变成字符串，采集器解析 config.json 会失败
         if not members:
             raise ValueError(
                 "program 表的 coordinator.members 不能直接填写，请新增 coordinator_members 表，"
-                "一行一台成员（列见 docs/coordinator.md），并删除 program 表里的 members 行"
+                "一行一台成员（列见 collector-engine/EMU点位.md 的“协调控制”一节），"
+                "并删除 program 表里的 members 行"
             )
         print(
             "警告: 忽略 program 表里的 coordinator.members，改用 coordinator_members 表",
             file=sys.stderr,
         )
     if members:
-        project["program"].setdefault("coordinator", {})["members"] = members
-    normalize_coordinator_sign(project["program"].get("coordinator"))
+        emu = project["program"].setdefault("emu", {})
+        emu.setdefault("coordinator", {})["members"] = members
+    normalize_emu_strategies(emu)
+    normalize_coordinator(emu)
     devices = parse_devices(
         workbook.sheet_rows("devices"),
         workbook.sheet_rows("config"),
@@ -258,94 +263,216 @@ def parse_program_sheet(rows: list[dict[str, str]]) -> dict[str, Any]:
 
         param = row.get("param", "").strip()
         if param:
-            entry[param] = normalize_scalar(row.get("value", ""))
+            set_nested(entry, param, normalize_scalar(row.get("value", "")))
 
     return {key: features[key] for key in order}
 
 
-COORDINATOR_MEMBER_SHEETS = ["coordinator_members", "协调控制器成员"]
+def set_nested(entry: dict[str, Any], param: str, value: Any) -> None:
+    """param 支持点号表示嵌套，如 `strategies.tms` -> {"strategies": {"tms": ...}}；
+    不含点号的参数行为与之前完全一致。"""
+    parts = [p.strip() for p in param.split(".")]
+    if not all(parts):
+        raise ValueError(f"program 表的 param 格式错误: {param!r}")
+    node = entry
+    for part in parts[:-1]:
+        child = node.setdefault(part, {})
+        if not isinstance(child, dict):
+            raise ValueError(f"program 表的 param {param!r} 与已有标量 {part!r} 冲突")
+        node = child
+    node[parts[-1]] = value
 
-# 成员表的必填列：(列名, 是否整数)。列名即 program.coordinator.members[] 的字段名
-COORDINATOR_MEMBER_COLUMNS: list[tuple[str, bool]] = [
-    ("dev", False),
-    ("rated_kva", False),
-    ("p_set", True),
-    ("q_set", True),
-    ("p_actual", True),
-    ("q_actual", True),
-    ("p_max_charge", True),
-    ("p_max_discharge", True),
+
+EMU_STRATEGY_KEYS = [
+    "soc_protect",
+    "tms",
+    "planned_curve",
+    "taos_writer",
+    "power_guard",
+    "coordinator",
 ]
-# 选填列：设备没有无功上下限点时留空，必须同时填或同时留空
-COORDINATOR_MEMBER_OPTIONAL: list[str] = ["q_upper", "q_lower"]
 
 
-def normalize_coordinator_sign(coordinator: dict[str, Any] | None) -> None:
-    """positive_is_discharge 是布尔值；Excel 里常填 1/0，这里转成 true/false。
-    启用协调控制器时必须明确填写，不给默认值（充放电方向填反是安全问题）。"""
-    if coordinator is None:
+def parse_bool(value: Any, where: str) -> bool:
+    """Excel 里常填 1/0，这里和 true/false 一并接受，其他取值直接报错。"""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str) and value.strip().lower() in ("1", "true"):
+        return True
+    if isinstance(value, str) and value.strip().lower() in ("0", "false"):
+        return False
+    raise ValueError(f"{where} 只能填 true/false(或 1/0)，当前: {value!r}")
+
+
+def migrate_legacy_coordinator(program: dict[str, Any]) -> None:
+    """协调控制已并入 EMU：旧表格 program 表里的 `COORDINATOR` 行搬到 `emu.coordinator`，
+    它的 enable 列搬到 `emu.strategies.coordinator`；`id` 已不再使用（点位统一在 emu 设备上），
+    丢弃并提示。表格里如果同时写了新旧两种，直接报错，避免两边各写一半。"""
+    legacy = program.pop("coordinator", None)
+    if legacy is None:
         return
-    value = coordinator.get("positive_is_discharge")
-    if value in (0, 1) and not isinstance(value, bool):
-        value = bool(value)
-        coordinator["positive_is_discharge"] = value
-    if value is not None and not isinstance(value, bool):
+    emu = program.setdefault("emu", {})
+    if "coordinator" in emu or "coordinator" in emu.get("strategies", {}):
         raise ValueError(
-            f"coordinator.positive_is_discharge 只能填 true/false(或 1/0)，当前: {value!r}"
+            "program 表同时有 COORDINATOR 行和 EMU 下的 coordinator 参数，"
+            "请只保留 EMU 下的写法（EMU / strategies.coordinator、coordinator.xxx）"
         )
-    if coordinator.get("enable") and value is None:
+    print(
+        "警告: program 表的 COORDINATOR 行已过时，已迁移到 EMU 下；"
+        "建议改为 EMU 行的 strategies.coordinator 与 coordinator.xxx 参数",
+        file=sys.stderr,
+    )
+    if "enable" in legacy:
+        emu.setdefault("strategies", {})["coordinator"] = legacy.pop("enable")
+    if legacy.pop("id", None) is not None:
+        print(
+            "警告: coordinator.id 已不再使用，协调控制的点位统一在 emu 设备上（点位 18~32），"
+            "北向点表的 source 要改成 emu",
+            file=sys.stderr,
+        )
+    emu["coordinator"] = legacy
+
+
+def normalize_emu_strategies(emu: dict[str, Any] | None) -> None:
+    """EMU 可选策略开关转成布尔；缺省的不写入，由采集器按默认值（全部关闭）处理。"""
+    if emu is None:
+        return
+    strategies = emu.get("strategies")
+    if strategies is None:
+        return
+    unknown = set(strategies) - set(EMU_STRATEGY_KEYS)
+    if unknown:
         raise ValueError(
-            "启用 coordinator 时必须在 program 表填写 positive_is_discharge："
+            f"emu.strategies 含未知开关 {sorted(unknown)}，可用: {EMU_STRATEGY_KEYS}"
+        )
+    for key in list(strategies):
+        strategies[key] = parse_bool(strategies[key], f"emu.strategies.{key}")
+
+
+def normalize_coordinator(emu: dict[str, Any] | None) -> None:
+    """positive_is_discharge 转成布尔；开启协调控制时必须有成员、必须明确填写符号约定
+    （充放电方向填反是安全问题，不给默认值），否则采集器启动时也会直接拒绝。"""
+    if emu is None:
+        return
+    coordinator = emu.get("coordinator")
+    enabled = emu.get("strategies", {}).get("coordinator", False)
+    if coordinator is not None:
+        value = coordinator.get("positive_is_discharge")
+        if value is not None:
+            coordinator["positive_is_discharge"] = parse_bool(
+                value, "emu.coordinator.positive_is_discharge"
+            )
+    if not enabled:
+        return
+    if not (coordinator or {}).get("members"):
+        raise ValueError(
+            "emu.strategies.coordinator 已开启，请新增 coordinator_members 表，一行一台成员"
+        )
+    if coordinator.get("positive_is_discharge") is None:
+        raise ValueError(
+            "开启协调控制时必须在 program 表 EMU 下填写 coordinator.positive_is_discharge："
             "true=正放负充，false=正充负放（要与北向上级约定的方向一致）"
         )
 
 
+def _int_cell(row: dict[str, str], name: str, where: str, required: bool) -> int | None:
+    text = row.get(name, "").strip()
+    if not text:
+        if required:
+            raise ValueError(f"{where}: 列 {name} 不能为空")
+        return None
+    try:
+        number = float(text)
+    except ValueError:
+        raise ValueError(f"{where}: 列 {name} 不是数字: {text!r}") from None
+    if number != int(number) or number < 0:
+        raise ValueError(f"{where}: 列 {name} 必须是非负整数: {text!r}")
+    return int(number)
+
+
+def _positive_cell(row: dict[str, str], name: str, where: str, required: bool) -> float | None:
+    text = row.get(name, "").strip()
+    if not text:
+        if required:
+            raise ValueError(f"{where}: 列 {name} 不能为空")
+        return None
+    try:
+        number = float(text)
+    except ValueError:
+        raise ValueError(f"{where}: 列 {name} 不是数字: {text!r}") from None
+    if not number > 0:
+        raise ValueError(f"{where}: 列 {name} 必须大于 0: {text!r}")
+    return number
+
+
+COORDINATOR_MEMBER_SHEETS = ["coordinator_members", "协调控制器成员", "协调控制成员"]
+
+# 必填的点位列，列名即 program.emu.coordinator.members[] 的字段名
+COORDINATOR_MEMBER_POINTS = ["p_set", "q_set", "p_actual", "q_actual"]
+# 成对的选填点位列：必须同时填或同时留空
+COORDINATOR_MEMBER_PAIRS = [("p_max_charge", "p_max_discharge"), ("q_upper", "q_lower")]
+COORDINATOR_MEMBER_SIGNS = ["p_set_positive_is_discharge", "p_actual_positive_is_discharge"]
+
+
 def parse_coordinator_members(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
-    """协调控制器成员：一行一台，enable 为 0/false 的行跳过，缺列或格式错误直接报错。"""
+    """协调控制成员：一行一台（下级控制器或一台 PCS），enable 为 0/false 的行跳过，
+    缺列或格式错误直接报错。
+
+    必填：dev、rated_kva、p_set、q_set、p_actual、q_actual。
+    选填：rated_kw（有功容量与权重，默认取 rated_kva）；
+      p_max_charge/p_max_discharge、q_upper/q_lower（各自成对）；
+      comm_point（通信状态点，默认 65535）；
+      fault_point/fault_dev（故障点，fault_dev 留空表示取自该成员自己）；
+      soc_point/soc_dev（SOC 点，不填则该成员不参与 SOC 许可与加权；填了 soc_point 必须填 soc_dev，
+        SOC 可能来自 BCU 也可能来自 PCS，不替你默认）；
+      p_set_positive_is_discharge/p_actual_positive_is_discharge（成员点位口径，默认沿用协调控制的约定）。"""
     members: list[dict[str, Any]] = []
     for row in rows:
         if not is_enabled(row):
             continue
-        member: dict[str, Any] = {}
-        for name, is_int in COORDINATOR_MEMBER_COLUMNS:
-            text = row.get(name, "").strip()
-            where = f"coordinator_members dev={row.get('dev', '').strip() or '?'}"
-            if not text:
-                raise ValueError(f"{where}: 列 {name} 不能为空")
-            if name == "dev":
-                member[name] = text
-                continue
-            try:
-                number = float(text)
-            except ValueError:
-                raise ValueError(f"{where}: 列 {name} 不是数字: {text!r}") from None
-            if is_int:
-                if number != int(number) or number < 0:
-                    raise ValueError(f"{where}: 列 {name} 必须是非负整数: {text!r}")
-                member[name] = int(number)
-            else:
-                if number <= 0:
-                    raise ValueError(f"{where}: 列 {name} 必须大于 0: {text!r}")
-                member[name] = number
-        for name in COORDINATOR_MEMBER_OPTIONAL:
-            text = row.get(name, "").strip()
-            if not text:
-                continue
-            try:
-                number = float(text)
-            except ValueError:
-                raise ValueError(
-                    f"coordinator_members dev={member['dev']}: 列 {name} 不是数字: {text!r}"
-                ) from None
-            if number != int(number) or number < 0:
-                raise ValueError(
-                    f"coordinator_members dev={member['dev']}: 列 {name} 必须是非负整数: {text!r}"
-                )
-            member[name] = int(number)
-        if ("q_upper" in member) != ("q_lower" in member):
+        dev = row.get("dev", "").strip()
+        where = f"coordinator_members dev={dev or '?'}"
+        if not dev:
+            raise ValueError(f"{where}: 列 dev 不能为空")
+        member: dict[str, Any] = {
+            "dev": dev,
+            "rated_kva": _positive_cell(row, "rated_kva", where, True),
+        }
+        rated_kw = _positive_cell(row, "rated_kw", where, False)
+        if rated_kw is not None:
+            member["rated_kw"] = rated_kw
+        for name in COORDINATOR_MEMBER_POINTS:
+            member[name] = _int_cell(row, name, where, True)
+        for a, b in COORDINATOR_MEMBER_PAIRS:
+            va, vb = _int_cell(row, a, where, False), _int_cell(row, b, where, False)
+            if (va is None) != (vb is None):
+                raise ValueError(f"{where}: {a} 与 {b} 必须同时填或同时留空")
+            if va is not None:
+                member[a], member[b] = va, vb
+        comm = _int_cell(row, "comm_point", where, False)
+        if comm is not None:
+            member["comm_point"] = comm
+        fault_point = _int_cell(row, "fault_point", where, False)
+        fault_dev = row.get("fault_dev", "").strip()
+        if fault_point is None and fault_dev:
+            raise ValueError(f"{where}: 填了 fault_dev 就必须填 fault_point")
+        if fault_point is not None:
+            member["fault"] = {"dev": fault_dev or dev, "point": fault_point}
+        soc_point = _int_cell(row, "soc_point", where, False)
+        soc_dev = row.get("soc_dev", "").strip()
+        if (soc_point is None) != (not soc_dev):
             raise ValueError(
-                f"coordinator_members dev={member['dev']}: q_upper 与 q_lower 必须同时填或同时留空"
+                f"{where}: soc_dev 与 soc_point 必须同时填或同时留空"
+                "（SOC 来自 BCU 就填 BCU 设备，来自 PCS 就填 PCS 设备）"
             )
+        if soc_point is not None:
+            member["soc"] = {"dev": soc_dev, "point": soc_point}
+        for name in COORDINATOR_MEMBER_SIGNS:
+            text = row.get(name, "").strip()
+            if text:
+                member[name] = parse_bool(text, f"{where}: 列 {name}")
         members.append(member)
     seen: set[str] = set()
     for member in members:

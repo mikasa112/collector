@@ -9,7 +9,35 @@
         "tms": false,
         "planned_curve": false,
         "taos_writer": false,
-        "power_guard": false
+        "power_guard": false,
+        "coordinator": true
+      },
+      "coordinator": {
+        "p_deadband": 1,
+        "recover_ticks": 3,
+        "positive_is_discharge": false,
+        "members": [
+          {
+            "dev": "pcs1",
+            "rated_kva": 125.0,
+            "rated_kw": 125.0,
+            "p_set": 2003,
+            "q_set": 2004,
+            "p_actual": 11,
+            "q_actual": 15,
+            "comm_point": 65535,
+            "fault": {
+              "dev": "pcs1",
+              "point": 1003
+            },
+            "soc": {
+              "dev": "pcs",
+              "point": 79
+            },
+            "p_set_positive_is_discharge": false,
+            "p_actual_positive_is_discharge": true
+          }
+        ]
       }
     },
     "http": {

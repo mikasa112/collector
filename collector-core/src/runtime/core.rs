@@ -27,3 +27,9 @@ impl Runtime {
 pub async fn get_runtime() -> Result<&'static Runtime, RuntimeError> {
     RUNTIME.get_or_try_init(Runtime::new).await
 }
+
+/// 同步读取已初始化的运行时；尚未初始化（EMU 未启用，或早于启动流程中调用）时返回 `None`。
+/// 供不能 `.await` 的场景使用，例如北向下发门禁 [`collector_core::dispatch::NorthboundGate::allow`]。
+pub fn try_get_runtime() -> Option<&'static Runtime> {
+    RUNTIME.get()
+}

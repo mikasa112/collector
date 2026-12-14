@@ -10,7 +10,6 @@ pub struct Program {
     pub mod_: ModProgram,
     pub north_modbus: NorthModbusProgram,
     pub north_iec104: NorthIec104Program,
-    pub coordinator: CoordinatorProgram,
     pub eg25_gl: Eg25Gl,
     pub mqtt: MqttProgram,
 }
@@ -22,12 +21,28 @@ pub struct EmuProgram {
     /// 可选策略开关，默认全部关闭，需按项目显式开启。
     /// EMU 运行时、故障诊断是基础功能，始终启用，不在此列。
     pub strategies: EmuStrategies,
+    /// 协调控制（AGC/AVC）的成员与参数，仅 `strategies.coordinator` 开启时使用
+    pub coordinator: CoordinatorProgram,
+}
+
+/// 设备下的一个点位
+#[derive(Deserialize, Debug, Clone)]
+pub struct PointAddr {
+    pub dev: String,
+    pub point: u32,
+}
+
+fn default_comm_point() -> u32 {
+    0xFFFF
 }
 
 /// EMU 可选策略的启停，启动时读取，运行中不可切换
 #[derive(Deserialize, Debug, Clone, Default)]
 #[serde(default)]
 pub struct EmuStrategies {
+    /// 协调控制（AGC/AVC）：把多台成员（下级控制器或多台 PCS）合并成一个有功、无功分配系统，
+    /// 由 EMU 统一对外提供总有功、总无功等点位，详见 `EMU点位.md` 的“协调控制”一节
+    pub coordinator: bool,
     /// SOC 保护：按充放电 SOC 限值得出充放电许可，禁充禁放时钳位有功功率。
     /// 关闭后许可恒为“正常”，电池 SOC 越限不再有任何软件保护，仅依赖 BMS 自身保护
     pub soc_protect: bool,
@@ -118,64 +133,86 @@ impl Default for NorthIec104Program {
     }
 }
 
-/// 协调控制器（AGC/AVC）：把多台下级控制器合并成一个，北向只面对合并后的虚拟设备。
-/// 说明见 `docs/coordinator.md`。
+/// 协调控制（AGC/AVC）：把多台成员（下级控制器或多台 PCS）合并成一个有功、无功分配系统，
+/// 由 EMU（`crate::runtime::emu`）统一对外提供总有功、总无功等点位。说明见 `EMU点位.md`。
+/// 作为 EMU 的一个可选策略，没有独立的 `enable`，由 `EmuStrategies::coordinator` 控制。
 #[derive(Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct CoordinatorProgram {
-    pub enable: bool,
-    /// 虚拟设备 id，北向点表的 `source` 填它
-    pub id: String,
     /// 聚合、分配的周期
     pub tick_ms: u64,
-    /// 远方+投入状态下，北向连接全部断开超过该时间后，总设定值清零；0 表示不启用
+    /// 远方状态下，北向连接全部断开超过该时间后，总设定值清零；0 表示不启用
     pub upstream_timeout_ms: u64,
-    /// 有功分配死区(kW)：新设定值与上次下发值之差小于它不重复下发
+    /// 有功分配死区(kW)：新设定值与上次下发值之差小于它不重复下发（目标为 0 时除外）
     pub p_deadband: f64,
     /// 无功分配死区(kvar)
     pub q_deadband: f64,
-    /// 符号约定：`true` 正放负充，`false` 正充负放。设定值、实测值都按它，且必须与北向一致。
-    /// 没有默认值，启用时必须明确填写，否则协调控制器拒绝启动。
+    /// 符号约定：`true` 正放负充，`false` 正充负放。总有功/无功设定值、实测值都按它，
+    /// 且必须与北向一致；成员自己的点位口径可用 `CoordinatorMember` 上的字段单独覆盖。
+    /// 没有默认值，启用时必须明确填写，否则拒绝启动。
     pub positive_is_discharge: Option<bool>,
+    /// 某成员由不可用恢复为可用，需连续多少个周期（1s/周期）检测正常；变为不可用立即生效
+    pub recover_ticks: u32,
     pub members: Vec<CoordinatorMember>,
 }
 
 impl Default for CoordinatorProgram {
     fn default() -> Self {
         Self {
-            enable: false,
-            id: "agc".to_string(),
             tick_ms: 500,
             upstream_timeout_ms: 60_000,
             p_deadband: 1.0,
             q_deadband: 1.0,
             positive_is_discharge: None,
+            recover_ticks: 3,
             members: Vec::new(),
         }
     }
 }
 
-/// 一台下级控制器。各点位都是该设备在 DataCenter 里的点 id，
-/// 设定值、实测值采用同一符号约定（见 `CoordinatorProgram::positive_is_discharge`）。
+/// 一台成员（下级控制器或一台 PCS）。各点位都是该设备在 DataCenter 里的点 id，
+/// 设定值、实测值默认采用 `CoordinatorProgram::positive_is_discharge` 的符号约定，
+/// 可用本结构上的 `p_set_positive_is_discharge`、`p_actual_positive_is_discharge` 单独覆盖。
 #[derive(Deserialize, Debug, Clone)]
 pub struct CoordinatorMember {
     /// DataCenter 里的设备 id
     pub dev: String,
-    /// 额定视在容量(kVA)：既是分配权重，也用于 P²+Q²≤S² 约束
+    /// 额定视在容量(kVA)：用于 P²+Q²≤S² 约束，没有 `rated_kw` 时也是有功的容量与权重基数
     pub rated_kva: f64,
+    /// 有功的容量与权重基数(kW)；不填则取 `rated_kva`。两者不同的典型场景是 PCS 的有功额定小于视在额定
+    #[serde(default)]
+    pub rated_kw: Option<f64>,
     pub p_set: u32,
     pub q_set: u32,
     pub p_actual: u32,
     pub q_actual: u32,
-    /// 最大可充电功率（正数，瞬时值，随 SOC、温度变化）
-    pub p_max_charge: u32,
-    /// 最大可放电功率（正数，瞬时值）
-    pub p_max_discharge: u32,
-    /// 无功上限、下限（带符号），设备没有这两个点时不填，只按额定容量约束；必须同时填或同时不填
+    /// 最大可充电功率点位（正数，瞬时值，随 SOC、温度变化）；不填则认为始终可按 `rated_kw` 满额充放
+    #[serde(default)]
+    pub p_max_charge: Option<u32>,
+    /// 最大可放电功率点位（正数，瞬时值）；不填则认为始终可按 `rated_kw` 满额充放
+    #[serde(default)]
+    pub p_max_discharge: Option<u32>,
+    /// 无功上限、下限点位（带符号），设备没有这两个点时不填，只按额定容量约束；必须同时填或同时不填
     #[serde(default)]
     pub q_upper: Option<u32>,
     #[serde(default)]
     pub q_lower: Option<u32>,
+    /// 设备通信状态点位，值为 0 表示正常，默认 0xFFFF（与 `collector_core::config::iec104_conf::COMM_STATUS_ID` 同约定）
+    #[serde(default = "default_comm_point")]
+    pub comm_point: u32,
+    /// 故障状态点位，非 0 或读不到视为故障；不填则不判断故障
+    #[serde(default)]
+    pub fault: Option<PointAddr>,
+    /// SOC 点位，可来自 BCU，也可来自该成员自己上送的 BMS SOC；不填则不参与 SOC 许可与 SOC 加权，
+    /// 只按 `rated_kw`/`rated_kva` 分配，其余成员的 SOC 分配不受影响
+    #[serde(default)]
+    pub soc: Option<PointAddr>,
+    /// `p_set` 点位是否正放负充；不填则沿用 `CoordinatorProgram::positive_is_discharge`
+    #[serde(default)]
+    pub p_set_positive_is_discharge: Option<bool>,
+    /// `p_actual` 点位是否正放负充；不填则沿用 `CoordinatorProgram::positive_is_discharge`
+    #[serde(default)]
+    pub p_actual_positive_is_discharge: Option<bool>,
 }
 
 #[derive(Deserialize, Debug, Clone)]

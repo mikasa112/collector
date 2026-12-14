@@ -2,12 +2,14 @@ use std::{sync::Arc, time::Duration};
 
 use crate::{
     emu::{
-        FIELDS, POWER_GUARD_FIELDS, TMS_FIELDS,
+        FIELDS, POWER_GUARD_FIELDS, TMS_FIELDS, TOTAL_P_SET,
         cmd::{self, Command},
-        emu_runtime, fault,
+        coordinator, emu_runtime, fault,
         guard_runtime::PowerGuardRuntime,
         planned_curve,
-        power_guard::{AntiBackflowPolicy, DemandGuardPolicy, EmuPolicy, PowerDispatchGuard},
+        power_guard::{
+            AntiBackflowPolicy, DemandGuardPolicy, EmuPolicy, PcsPowerSource, PowerDispatchGuard,
+        },
         taos, tms,
     },
     strategy::{Schedule, Strategy},
@@ -50,30 +52,65 @@ impl Emu {
             .emu_runtime
             .power_guard;
         let switches = &config_provider().program().emu.strategies;
-        let mut power_guard = PowerDispatchGuard::new("pcs_active_power");
+        let coord_sign = config_provider()
+            .program()
+            .emu
+            .coordinator
+            .positive_is_discharge
+            .unwrap_or(false);
+        // 协调控制开启时，防逆流/需量保护读取的 PCS 实际功率改为总有功实测（点位 20）
+        let pcs_source = if switches.coordinator {
+            PcsPowerSource::Coordinator {
+                positive_is_discharge: coord_sign,
+            }
+        } else {
+            PcsPowerSource::Field
+        };
+        // 协调控制模式下钳制作用在总有功设定上，钳制后再由协调控制分配给各成员
+        let mut power_guard = if switches.coordinator {
+            PowerDispatchGuard::new_for_point("emu", &TOTAL_P_SET, coord_sign)
+        } else {
+            PowerDispatchGuard::new("pcs_active_power")
+        };
         // EmuPolicy 按 SOC 许可钳位，是硬约束，随 SOC 保护开关注册
         if switches.soc_protect {
             power_guard.register(Box::new(EmuPolicy));
         }
         if switches.power_guard {
-            power_guard.register(Box::new(AntiBackflowPolicy::new(guard_cfg)));
-            power_guard.register(Box::new(DemandGuardPolicy::new(guard_cfg)));
+            power_guard.register(Box::new(
+                AntiBackflowPolicy::new(guard_cfg).with_source(pcs_source),
+            ));
+            power_guard.register(Box::new(
+                DemandGuardPolicy::new(guard_cfg).with_source(pcs_source),
+            ));
         }
         let power_guard = Arc::new(power_guard);
 
         // EMU 运行时、故障诊断始终启用；其余按 program.emu.strategies 决定，默认关闭
         let mut list: Vec<Box<dyn Strategy>> = vec![
-            Box::new(emu_runtime::EmuRuntime::new(switches.soc_protect)),
+            Box::new(emu_runtime::EmuRuntime::new(
+                switches.soc_protect,
+                switches.coordinator,
+            )),
             Box::new(fault::FaultDiagnosis::new(pool.clone())),
         ];
         if switches.tms {
             list.push(Box::new(tms::Tms::new()));
         }
         if switches.planned_curve {
-            list.push(Box::new(planned_curve::PlannedCurve::new(pool.clone())));
+            list.push(Box::new(planned_curve::PlannedCurve::new(
+                pool.clone(),
+                switches.coordinator,
+            )));
         }
         if switches.taos_writer {
             list.push(Box::new(taos::TaosWriter::new()));
+        }
+        if switches.coordinator {
+            let cfg = &config_provider().program().emu.coordinator;
+            let coord = coordinator::Coordinator::new(cfg)
+                .unwrap_or_else(|e| panic!("[engine] 协调控制配置错误: {e}"));
+            list.push(Box::new(coord));
         }
         if switches.power_guard {
             list.push(Box::new(PowerGuardRuntime::new(
@@ -93,6 +130,8 @@ impl Emu {
         }
         if switches.power_guard {
             collector_core::field::field_registry().register(POWER_GUARD_FIELDS);
+            // 协调控制开启时，防逆流/需量保护改读协调控制的总有功实测（点位 20），
+            // 在 power_guard::read_pcs_power 里特判，不需要额外注册字段
         }
         {
             let list = strategies.lock().await;

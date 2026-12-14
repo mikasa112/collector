@@ -4,7 +4,7 @@ use validator::Validate;
 
 use crate::{
     core::{ApiResult, response::ObjResponse},
-    services::emu::{EmuService, PowerGuardResp, SocProtectResp},
+    services::emu::{CoordinatorResp, EmuService, PowerGuardResp, SocProtectResp},
 };
 
 #[derive(Debug, Clone, serde::Deserialize, Validate)]
@@ -29,6 +29,27 @@ pub struct SetPowerGuardParams {
     pub demand_limit: Option<f64>,
     #[validate(range(min = 0.0, message = "需量保护功率回差须大于0"))]
     pub demand_hysteresis: Option<f64>,
+}
+
+/// 协调控制参数修改，字段可选
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct SetCoordinatorParams {
+    pub soc_weight: Option<bool>,
+}
+
+#[handler]
+pub async fn coordinator() -> ApiResult<ObjResponse<CoordinatorResp>> {
+    let service = EmuService::new()?;
+    let result = service.coordinator().await?;
+    Ok(ObjResponse::ok(result))
+}
+
+#[handler]
+pub async fn set_coordinator(req: &mut Request) -> ApiResult<ObjResponse<CoordinatorResp>> {
+    let params = req.parse_json::<SetCoordinatorParams>().await?;
+    let service = EmuService::new()?;
+    let result = service.set_coordinator(params.soc_weight).await?;
+    Ok(ObjResponse::ok(result))
 }
 
 #[handler]

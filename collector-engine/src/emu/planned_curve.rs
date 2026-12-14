@@ -11,7 +11,7 @@ use sqlx::{SqlitePool, prelude::FromRow};
 
 use crate::{
     DataDriven,
-    emu::PLANNED_CURVE,
+    emu::{PLANNED_CURVE, dispatch_power},
     strategy::{Schedule, Strategy, StrategyError},
 };
 
@@ -47,11 +47,17 @@ pub struct PlannedCurve {
     pool: SqlitePool,
     //最近一次下发的 (curve_id, time_index)，避免同一时段重复下发
     last: Option<(u32, u8)>,
+    /// 协调控制模式：功率下发给总有功设定，而不是单台 PCS
+    coordinator: bool,
 }
 
 impl PlannedCurve {
-    pub fn new(pool: SqlitePool) -> Self {
-        Self { pool, last: None }
+    pub fn new(pool: SqlitePool, coordinator: bool) -> Self {
+        Self {
+            pool,
+            last: None,
+            coordinator,
+        }
     }
 
     async fn active(&self) -> Result<Option<PlanCurveMaster>, PlannedCurveError> {
@@ -146,7 +152,7 @@ impl PlannedCurve {
         {
             let soc = f64::try_from(current_soc.value);
             if let Ok(soc) = soc {
-                //正充负放：充电时SOC达到上限、放电时SOC达到下限，均改为下发功率0
+                //EMU 口径下：充电时SOC达到上限、放电时SOC达到下限，均改为下发功率0
                 let reach_limit = if detail.power_value > 0.0 {
                     soc >= limit
                 } else if detail.power_value < 0.0 {
@@ -155,10 +161,7 @@ impl PlannedCurve {
                     false
                 };
                 if reach_limit {
-                    if let Err(e) = field_registry()
-                        .dispatch("pcs_active_power", Val::F64(0.0))
-                        .await
-                    {
+                    if let Err(e) = dispatch_power(self.coordinator, 0.0).await {
                         tracing::error!("[计划曲线] 下发功率失败: {}", e);
                         return;
                     }
@@ -173,10 +176,7 @@ impl PlannedCurve {
                 }
             }
         }
-        if let Err(e) = field_registry()
-            .dispatch("pcs_active_power", Val::F64(detail.power_value))
-            .await
-        {
+        if let Err(e) = dispatch_power(self.coordinator, detail.power_value).await {
             tracing::error!("[计划曲线] 下发功率失败: {}", e);
             return;
         }

@@ -10,5 +10,8 @@
     "demand_guard_enable": false,
     "demand_limit": 100.0,
     "demand_hysteresis": 5.0
+  },
+  "multi_pcs": {
+    "soc_weight": false
   }
 }

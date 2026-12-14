@@ -39,6 +39,13 @@ impl From<&PowerGuardConfig> for PowerGuardResp {
     }
 }
 
+/// 协调控制（AGC/AVC）的运行参数
+#[derive(Debug, Serialize)]
+pub struct CoordinatorResp {
+    /// 是否按 SOC 加权分配
+    pub soc_weight: bool,
+}
+
 pub struct EmuService {}
 
 impl EmuService {
@@ -114,6 +121,49 @@ impl EmuService {
                 "功率保护策略未启用（program.emu.strategies.power_guard）".to_string(),
             ))
         }
+    }
+
+    /// 协调控制未开启时参数不会生效，直接拒绝
+    fn ensure_coordinator_enabled() -> ServiceResult<()> {
+        if config_provider().program().emu.strategies.coordinator {
+            Ok(())
+        } else {
+            Err(ServiceError::BusinessLogic(
+                "协调控制未启用（program.emu.strategies.coordinator）".to_string(),
+            ))
+        }
+    }
+
+    pub async fn coordinator(&self) -> ServiceResult<CoordinatorResp> {
+        Self::ensure_coordinator_enabled()?;
+        let runtime = get_runtime()
+            .await
+            .map_err(|e| ServiceError::InternalError(e.to_string()))?;
+        Ok(CoordinatorResp {
+            soc_weight: runtime.emu_runtime.coordinator.soc_weight(),
+        })
+    }
+
+    /// 修改后立即生效（下一个分配周期起按新权重分配），并落盘
+    pub async fn set_coordinator(
+        &self,
+        soc_weight: Option<bool>,
+    ) -> ServiceResult<CoordinatorResp> {
+        Self::ensure_coordinator_enabled()?;
+        let runtime = get_runtime()
+            .await
+            .map_err(|e| ServiceError::InternalError(e.to_string()))?;
+        if let Some(on) = soc_weight {
+            runtime.emu_runtime.coordinator.set_soc_weight(on);
+            runtime
+                .emu_runtime
+                .save()
+                .await
+                .map_err(|e| ServiceError::InternalError(e.to_string()))?;
+        }
+        Ok(CoordinatorResp {
+            soc_weight: runtime.emu_runtime.coordinator.soc_weight(),
+        })
     }
 
     pub async fn power_guard(&self) -> ServiceResult<PowerGuardResp> {

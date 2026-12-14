@@ -107,7 +107,7 @@ impl HealthStatus {}
 // }
 
 #[repr(u8)]
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmuPermission {
     //正常
     Normal = 0,
@@ -313,6 +313,32 @@ impl PowerGuardConfig {
     }
 }
 
+/// 协调控制（AGC/AVC）的运行参数，可由前端修改并落盘
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CoordinatorRuntimeConfig {
+    /// 是否按 SOC 加权分配：放电时 SOC 高的多放，充电时 SOC 低的多充；
+    /// 关闭则只按额定功率分配
+    soc_weight: AtomicBool,
+}
+
+impl Default for CoordinatorRuntimeConfig {
+    fn default() -> Self {
+        Self {
+            soc_weight: AtomicBool::new(false),
+        }
+    }
+}
+
+impl CoordinatorRuntimeConfig {
+    pub fn soc_weight(&self) -> bool {
+        self.soc_weight.load(Relaxed)
+    }
+    pub fn set_soc_weight(&self, on: bool) {
+        self.soc_weight.store(on, Relaxed);
+    }
+}
+
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct RuntimeEmu {
     #[serde(skip)]
@@ -330,6 +356,7 @@ pub struct RuntimeEmu {
     dispatch_gate: AtomicBool,
     pub soc_protect: SocProtect,
     pub power_guard: PowerGuardConfig,
+    pub coordinator: CoordinatorRuntimeConfig,
 }
 
 /// 配置文件内容：SOC 保护与功率保护合并存放，缺失的段使用默认值
@@ -339,6 +366,8 @@ struct PersistedConfig {
     soc_protect: SocProtect,
     #[serde(default)]
     power_guard: PowerGuardConfig,
+    #[serde(default)]
+    coordinator: CoordinatorRuntimeConfig,
 }
 
 impl PersistedConfig {
@@ -348,6 +377,7 @@ impl PersistedConfig {
         let default = || Self {
             soc_protect: SocProtect::default(),
             power_guard: PowerGuardConfig::default(),
+            coordinator: CoordinatorRuntimeConfig::default(),
         };
         if content.trim().is_empty() {
             return default();
@@ -356,6 +386,7 @@ impl PersistedConfig {
             Ok(v) if v.get("soc_protect").is_none() && v.get("charge_limit").is_some() => Self {
                 soc_protect: serde_json::from_value(v).unwrap_or_default(),
                 power_guard: PowerGuardConfig::default(),
+                coordinator: CoordinatorRuntimeConfig::default(),
             },
             Ok(v) => serde_json::from_value(v).unwrap_or_else(|err| {
                 tracing::warn!("[EMU] 解析运行配置失败, 使用默认配置: {}", err);
@@ -380,6 +411,7 @@ impl RuntimeEmu {
         let PersistedConfig {
             soc_protect,
             power_guard,
+            coordinator,
         } = PersistedConfig::parse(&content);
 
         let runtime = Self {
@@ -391,6 +423,7 @@ impl RuntimeEmu {
             dispatch_gate: AtomicBool::new(false),
             soc_protect,
             power_guard,
+            coordinator,
         };
         runtime.save().await?;
         Ok(runtime)
@@ -544,6 +577,18 @@ mod tests {
             (loaded.charge_limit(), loaded.discharge_limit()),
             (90.0, 10.0)
         );
+    }
+
+    #[test]
+    fn coordinator_soc_weight_defaults_off_and_persists() {
+        // 旧配置文件没有这一段：默认不考虑 SOC 权重
+        assert!(!PersistedConfig::parse("{}").coordinator.soc_weight());
+        assert!(!PersistedConfig::parse("").coordinator.soc_weight());
+
+        let cfg = CoordinatorRuntimeConfig::default();
+        cfg.set_soc_weight(true);
+        let json = serde_json::to_string(&serde_json::json!({ "coordinator": cfg })).unwrap();
+        assert!(PersistedConfig::parse(&json).coordinator.soc_weight());
     }
 
     #[test]

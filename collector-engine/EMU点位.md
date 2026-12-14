@@ -19,7 +19,24 @@ EMU功能点位，点在DataCenter中流转
 |15|demand_limit|需量限制（kW）|可读可写|
 |16|demand_hysteresis|需量保护功率回差（kW）|可读可写|
 |17|grid_mode|并离网状态|只读|
+|18|total_p_set|总有功设定（kW，协调控制口径）|可读可写|
+|19|total_q_set|总无功设定（kvar，协调控制口径）|可读可写|
+|20|total_p|总有功实测（kW，通信正常的成员之和，含故障成员）|只读|
+|21|total_q|总无功实测（kvar，通信正常的成员之和）|只读|
+|22|p_upper|有功可调上限（kW）|只读|
+|23|p_lower|有功可调下限（kW）|只读|
+|24|q_upper|无功可调上限（kvar）|只读|
+|25|q_lower|无功可调下限（kvar）|只读|
+|26|agc_inc_block|AGC 增闭锁（目标已到上限）|只读|
+|27|agc_dec_block|AGC 减闭锁（目标已到下限）|只读|
+|28|avc_inc_block|AVC 增闭锁|只读|
+|29|avc_dec_block|AVC 减闭锁|只读|
+|30|agc_unmet|未满足的有功（kW，目标超出可用成员能力的部分）|只读|
+|31|avc_unmet|未满足的无功（kvar）|只读|
+|32|available_members|当前可用成员数|只读|
 |500-2000|warn_fault|告警故障|只读|
+
+点位 18~32 只在 `strategies.coordinator` 开启时有处理方，说明见文末“协调控制（AGC/AVC）”。
 
 点位ID/KEY常量定义：`collector-engine/src/emu/mod.rs`
 
@@ -31,13 +48,14 @@ EMU 启动（`collector-engine/src/emu/core.rs`，`Emu::new`）时注册的策�
 | 开关 | 策略 | 关闭时的影响 |
 |---|---|---|
 | `soc_protect` | SOC 保护：充放电许可 + 禁充禁放钳位（`EmuPolicy`） | 许可点位(2)恒为“正常”；不判断 SOC 越限、不钳位、不主动下发 0；`/v1/emu/soc_protect` 接口返回错误。**电池仅剩 BMS 自身保护** |
+| `coordinator` | 协调控制 AGC/AVC（`tick_ms` 周期），详见文末“协调控制（AGC/AVC）” | 单台模式：上游下发 `pcs_active_power`（pcs/2003）；点位 18~32 无人处理；`/v1/emu/coordinator` 接口返回错误 |
 | `tms` | 热管理(60s) | 不执行热管理 |
 | `planned_curve` | 计划曲线(60s) | 不按计划曲线下发 |
 | `taos_writer` | TDengine落库 | 不落库，且**不初始化 TDengine 连接** |
 | `power_guard` | 功率保护(1s)：防逆流、需量保护 | 不注册两条限制策略和周期复评；点位11~16无人处理；字段 `grid_active_power`、`pcs_actual_power` 不注册；`/v1/emu/power_guard` 接口返回错误 |
 
 ```json
-"emu": { "enable": true, "strategies": { "soc_protect": true, "tms": true, "planned_curve": true, "taos_writer": false, "power_guard": true } }
+"emu": { "enable": true, "strategies": { "soc_protect": true, "coordinator": false, "tms": true, "planned_curve": true, "taos_writer": false, "power_guard": true } }
 ```
 
 EMU 读写外部设备点位不再硬编码设备/点位ID，而是通过 `field_registry()` 的**逻辑字段**（`mod.rs` 中 `FIELDS`，可在字段绑定页/覆盖表中改绑，`reload` 后即时生效）：
@@ -60,6 +78,27 @@ EMU 读写外部设备点位不再硬编码设备/点位ID，而是通过 `field
 | tms_enable / tms_mode / tms_cooling_outlet_temp / tms_heating_outlet_temp | 热管理机组启停、模式、制冷与制热出水温度（仅 `tms` 开启时注册） | 写 | tms/2000、2001、2002、2004 |
 
 仍然硬编码设备与点位 ID 的：`FaultDiagnosis`（pcs/156~165、bcu/100~121、tms/20~23 的告警点）和 `TaosWriter`（整表列映射），它们按点位区间批量读取，不适合逐个字段绑定。
+
+---
+
+## 功率符号约定
+
+EMU 内部只有一种口径，叫 **EMU 口径：正充负放**。`pcs_active_power`（pcs/2003）、钳制层各策略的请求值与放行值、计划曲线都按它。
+
+设备点位和对外点位的口径各不相同，**只在下列切换点换算**，其余地方都使用 EMU 口径（同样的说明在 `src/emu/mod.rs` 的模块文档里）：
+
+| 切换点 | 方向 | 说明 |
+|---|---|---|
+| `power_guard::PcsPowerSource` | 点位 → EMU | 单台：字段 `pcs_actual_power`（负充正放）取反；协调控制：点位 20 按协调控制口径换算。供防逆流、需量保护使用 |
+| `PowerDispatchGuard` 拦截点位 18 | 协调控制 ↔ EMU | 先换成 EMU 口径交给各策略，钳完再换回 |
+| `emu::dispatch_power` | EMU → 协调控制 | 计划曲线按 EMU 口径给出的值，换算后写点位 18 |
+| `coordinator::convert_sign` | 协调控制 ↔ 成员点位 | 成员 `p_set`、`p_actual` 可单独声明口径，下发与读取时换算 |
+| `power_alloc::p_range_from_max` | 可充可放 → 区间 | 由参数 `positive_is_discharge` 决定区间方向 |
+
+不经过 EMU 口径、需要区分的两种：
+
+- 关口表有功功率：取电为正，反送为负，与充放电无关；
+- **协调控制口径**：点位 18~25 按 `program.emu.coordinator.positive_is_discharge`（必须与北向上级约定一致），可能与 EMU 口径相反。
 
 ---
 
@@ -154,12 +193,13 @@ EMU 读写外部设备点位不再硬编码设备/点位ID，而是通过 `field
 | 北向Modbus（`dock/modbus/server.rs`） | 忽略 | 允许 |
 | 北向MQTT下发（`dock/mqtt/client.rs`） | 忽略 | 允许 |
 | 脚本引擎 `dc.dispatch`（`mod_engine/api/dc.rs`） | 报错拒绝 | 允许 |
+| 北向IEC104 对总有功/无功设定（点位 18、19，仅协调控制开启时） | 否定确认 | 允许 |
 
   - **运行模式（点位8）例外**：不论本地/远程，四个通道都允许修改运行模式（判定见 `collector-core/src/runtime/emu.rs` 的 `is_run_mode_point` / `is_run_mode_down`）。
   - API 的检查按整批请求判定，有任一非控制源点位、非运行模式点位即整体拒绝；MQTT 按点位过滤，本地时只放行其中的运行模式点位。
   - 只拦"点位下发"通道：`set_soc_protect`、`set_power_guard`、计划曲线使能等专用API不在此限。
   - 默认值为 `0`（本地），运行时状态不持久化，重启后恢复默认（此时北向与脚本引擎不能下发，需先经API切到远程）。
-- 用途：选择EMU当前接受本地控制还是远程控制。
+- 用途：选择EMU当前接受本地控制还是远程控制。协调控制（AGC/AVC）没有独立的投入与远方/就地开关，直接以此为准。
 
 ## 10. sys_tms_mode（系统热管理模式）
 
@@ -201,7 +241,7 @@ EMU 读写外部设备点位不再硬编码设备/点位ID，而是通过 `field
   校验以"当前值 + 修改值"整体进行，不通过则本次修改被拒绝并打警告日志；通过后落盘 `config/emu_runtime_config.json`（`power_guard` 段，与 `soc_protect` 同文件，兼容旧的仅SOC格式）。
 - 采集/回读：功率保护策略每秒把6个参数写入 emu 设备；下行写入时按ID或key匹配并更新。
 - 拦截机制：`PowerDispatchGuard` 注册为 DataCenter 的下发拦截器，仅拦截对 `pcs_active_power` 字段绑定点位的下发。各策略各自给出允许区间（`PowerLimit`），普通策略（防逆流、需量保护）取交集后钳位，硬约束（EMU充放电许可，见第2节）最后再钳位，日志标注生效的策略。
-- 功率口径：下发值正充负放；关口功率取电为正、反送为负；PCS实际功率点位口径为负充正放，策略内取反后使用。预估关口功率 `free = P_grid + (P_请求 - P_pcs)`。
+- 功率口径见“功率符号约定”（下发值为 EMU 口径，关口功率取电为正，PCS实际功率点位取反后使用）。预估关口功率 `free = P_grid + (P_请求 - P_pcs)`。
 - 防逆流（`AntiBackflowPolicy`，限制放电）：`free < -阈值` 触发；生效期间功率下限为 `P_pcs - P_grid - 阈值 + 回差`；`free ≥ -阈值 + 回差` 释放。关口表或PCS功率读不到时保守禁放（下限0）。
 - 需量保护（`DemandGuardPolicy`，限制充电/强制放电）：`free > 需量限制` 触发；生效期间功率上限为 `P_pcs - P_grid + 限制 - 回差`；`free ≤ 限制 - 回差` 释放。数据读不到时不限制（并复位状态）。目前按瞬时功率判断，15分钟滑窗需量预测未实现。
 - 周期复评：上游可能只下发一次功率，负荷变化后无人再触发拦截，因此功率保护策略每秒用最近一次上游请求值重新求放行值，与上次放行值相差超过 0.5kW 死区才重新走一遍下发。
@@ -281,3 +321,113 @@ EMU 读写外部设备点位不再硬编码设备/点位ID，而是通过 `field
 | `collector-core/src/core/point.rs` | DataPoint/Bits/Bit/WarnLevel 通用定义、告警位解析 |
 | `collector-api/src/handlers/ws.rs` | 首页告警列表API，读取 read_range("emu",500,2000) |
 | `config/**/*.xlsx` | 实际故障码/告警位明细数据源（路径见 `config/config.json`） |
+
+
+---
+
+## 协调控制（AGC/AVC）
+
+实现：`src/emu/coordinator.rs`；分配算法 `src/power_alloc.rs`。
+
+开启 `program.emu.strategies.coordinator` 后，EMU 把多个成员（下级控制器，或多台 PCS）合并成一套有功（AGC）、无功（AVC）分配系统，对外通过点位 18~32 提供总有功、总无功设定与聚合量：
+
+- 上游（北向、计划曲线、手动、API）下发到点位 18、19，**不再**下发单台字段 `pcs_active_power`。不要再对单个成员直接下发，会绕开分配、许可和保护。
+- **没有投入/退出开关**，EMU 启用即生效。启动后在收到第一次设定前不向成员下发；只写了总有功就只分配有功，无功不干预，反之亦然。
+- **远方/就地直接使用 EMU 控制源（点位 9）**：远方时北向可写点位 18、19，就地时北向写入被否定确认；本地 API、脚本、计划曲线按控制源的既有规则（见第 9 节）。
+- 防逆流、需量保护作用在总有功上，钳制之后再分配；它们读到的 PCS 实际功率改为点位 20。
+- 按 `tick_ms` 周期重算，收到新设定时立即重算。
+- **上级失联**：远方时北向连接全部断开超过 `upstream_timeout_ms`，总设定清零并保持，直到再次下发。
+
+### 配置（`config.json` → `program.emu.coordinator`，启动时读取）
+
+```json
+"emu": {
+  "enable": true,
+  "strategies": { "coordinator": true, "soc_protect": true },
+  "coordinator": {
+    "positive_is_discharge": false,
+    "tick_ms": 500, "upstream_timeout_ms": 60000,
+    "p_deadband": 1.0, "q_deadband": 1.0, "recover_ticks": 3,
+    "members": [
+      { "dev": "pcs1", "rated_kva": 550, "rated_kw": 500,
+        "p_set": 2003, "q_set": 2004, "p_actual": 11, "q_actual": 15,
+        "p_actual_positive_is_discharge": true,
+        "fault": { "dev": "pcs1", "point": 20 },
+        "soc":   { "dev": "bcu1", "point": 32 } },
+      { "dev": "ctrl_b", "rated_kva": 500,
+        "p_set": 1, "q_set": 2, "p_actual": 3, "q_actual": 4,
+        "p_max_charge": 5, "p_max_discharge": 6, "q_upper": 7, "q_lower": 8 }
+    ]
+  }
+}
+```
+
+| 参数 | 说明 |
+|---|---|
+| `positive_is_discharge` | **必填，无默认值**：`true` 正放负充，`false` 正充负放。点位 18~25 都按它，必须与北向一致；没填拒绝启动 |
+| `tick_ms` | 重算周期，默认 500 |
+| `upstream_timeout_ms` | 上级失联清零时间，`0` 不启用，默认 60000 |
+| `p_deadband` / `q_deadband` | 分配死区，变化不超过它不重复下发；目标为 0 时只要上次非 0 就下发 |
+| `recover_ticks` | 由不可用恢复需连续正常的周期数，默认 3；变为不可用立即生效 |
+
+成员字段：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `dev` | 是 | 成员设备 id |
+| `rated_kva` | 是 | 额定视在容量，用于 `P²+Q²≤S²` 约束，也是无功的分配权重 |
+| `rated_kw` | 否 | 有功容量与权重基数，不填取 `rated_kva` |
+| `p_set` / `q_set` / `p_actual` / `q_actual` | 是 | 有功、无功的设定与实测点位 |
+| `p_max_charge` / `p_max_discharge` | 否，成对 | 设备上送的最大可充、可放功率（正数）；不填则按 `rated_kw` 满额 |
+| `q_upper` / `q_lower` | 否，成对 | 设备上送的无功上下限；不填则只按容量约束 |
+| `comm_point` | 否 | 通信状态点位，0 为正常，默认 65535 |
+| `fault` | 否 | `{dev, point}` 故障状态点位，非 0 或读不到视为故障 |
+| `soc` | 否 | `{dev, point}` SOC 点位，可来自 BCU，也可来自 PCS 上送的 BMS SOC；不填则该成员不参与 SOC 许可与加权 |
+| `p_set_positive_is_discharge` / `p_actual_positive_is_discharge` | 否 | 该成员有功点位的口径，不填沿用 `positive_is_discharge`；无功点位总是按 `positive_is_discharge` |
+
+配置错误（成员为空、未填 `positive_is_discharge`、`rated_kva` 非正、成对字段只填一个、设备重复）会在启动时直接拒绝启动。
+
+### 不可用与重新分配
+
+满足任一条即该成员不可用，份额按权重转给其余成员：通信状态不为 0；故障点位非 0 或读不到；配置了 `p_max_*` 或 `q_upper/q_lower` 却还没上送或数值异常；需要 SOC（开启 `soc_protect` 或 SOC 加权）却读不到 SOC；防抖尚未通过。
+
+- 不可用但通信正常的成员：分到 0 并下发 0。
+- 通信中断的成员：不下发，恢复后重新下发。
+- 全部不可用：目标全部计入点位 30、31。启动后前 `recover_ticks` 个周期也处于此状态。
+
+### 分配规则
+
+- **有功**：按权重比例分配，某台触及上下限就钳在边界，余量继续分给其余成员（`power_alloc::allocate`）。权重默认 `rated_kw`，开启 SOC 加权时见下表。
+- **无功**：始终按 `rated_kva` 加权，不用 SOC；上限 `±√(S²−P²)`，其中 `P` 是该成员本周期分到的有功（没有有功目标时用实测值），所以先分有功再分无功。
+
+### SOC 加权（`emu_runtime_config.json` → `coordinator.soc_weight`，可由前端修改）
+
+接口：`GET/POST /v1/emu/coordinator`（POST 需 Admin），请求体 `{"soc_weight": true}`，修改后下一周期生效并落盘。协调控制未启用时返回错误。默认关闭。
+
+| 配置 | 权重 |
+|---|---|
+| 关闭 | `rated_kw` |
+| 开启，放电 | `rated_kw × (SOC − 放电限值)` |
+| 开启，充电 | `rated_kw × (充电限值 − SOC)` |
+
+放电、充电按 `positive_is_discharge` 判断方向。权重为 0 的成员不参与分配。限值沿用 SOC 保护的充放电 SOC 限值。
+
+### SOC 保护的逐台处理
+
+开启 `soc_protect` 时，配置了 `soc` 的成员到充电限值只禁它自己充电，到放电限值只禁放电，不影响其他成员。系统整体的 `permission`（点位 2）改为各可用成员的汇总：所有可用成员都不能充才为禁充，都不能放才为禁放，没有可用成员为禁充禁放。此模式下 `EmuRuntime` 不再用单个 SOC 判断，也不主动下发 0。
+
+### 与合并前的区别
+
+协调控制原先是独立虚拟设备 `agc`（`program.coordinator`），现已并入 EMU：
+
+| 合并前 | 现在 |
+|---|---|
+| `program.coordinator`（含 `enable`、`id`） | `program.emu.strategies.coordinator` + `program.emu.coordinator`（无 `enable`、`id`） |
+| 设备 `agc` 点位 1、2 总设定 | `emu` 点位 18、19 |
+| 设备 `agc` 点位 3~6 投入、远方 | 取消，改用 EMU 控制源（点位 9） |
+| 设备 `agc` 点位 10~21 | `emu` 点位 20~31（原编号 +10，顺序相同） |
+| 设备 `agc` 点位 65535 任一成员离线 | 取消，改看点位 32 可用成员数 |
+| `p_max_charge`、`p_max_discharge` 必填 | 选填 |
+| 只按额定容量分配 | 另支持可用性防抖、逐台 SOC 许可、SOC 加权 |
+
+**北向点表要迁移**：`source` 由 `agc` 改为 `emu`，`point_id` 按上表换算。

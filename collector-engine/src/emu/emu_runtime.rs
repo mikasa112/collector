@@ -22,11 +22,16 @@ use crate::{
 pub struct EmuRuntime {
     /// 是否启用 SOC 保护；关闭时不做 SOC 越限判断，许可恒为正常
     soc_protect: bool,
+    /// 协调控制模式：许可由协调控制按成员汇总，这里不再用单个 SOC 判断，也不主动下发 0
+    coordinator: bool,
 }
 
 impl EmuRuntime {
-    pub fn new(soc_protect: bool) -> Self {
-        Self { soc_protect }
+    pub fn new(soc_protect: bool, coordinator: bool) -> Self {
+        Self {
+            soc_protect,
+            coordinator,
+        }
     }
 }
 
@@ -70,7 +75,12 @@ impl Strategy for EmuRuntime {
         runtime.emu_runtime.set_operation_mode(s);
         let charge_limit = runtime.emu_runtime.soc_protect.charge_limit();
         let discharge_limit = runtime.emu_runtime.soc_protect.discharge_limit();
-        let per = if !self.soc_protect {
+        let per = if self.coordinator {
+            runtime
+                .emu_runtime
+                .permission()
+                .unwrap_or(EmuPermission::TotalStop)
+        } else if !self.soc_protect {
             EmuPermission::Normal
         } else if soc >= charge_limit {
             if bcu_current < 0.0 {

@@ -6,6 +6,7 @@
       "enable": false,
       "strategies": {
         "soc_protect": false,
+        "coordinator": false,
         "tms": false,
         "planned_curve": false,
         "taos_writer": false,

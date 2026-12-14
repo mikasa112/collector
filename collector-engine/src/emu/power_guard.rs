@@ -14,6 +14,7 @@
 //! 这样结果与策略的注册顺序无关，且能明确记录到底是哪条策略生效。
 
 use collector_core::{
+    center::data_center,
     core::point::{DownDataPoint, PointRef, Val},
     dispatch::{DispatchInterceptor, PointReader},
     field::field_registry,
@@ -21,10 +22,12 @@ use collector_core::{
 };
 use parking_lot::Mutex;
 
+use crate::{emu::Point, strategy::StrategyError};
+
 /// 关口表有功功率字段（取电为正、反送为负），防逆流与需量保护共用
 pub const GRID_POWER_FIELD: &str = "grid_active_power";
-/// PCS 实际有功功率字段（点位口径：负充正放，与下发点 2003 的正充负放相反，
-/// 策略内部读取时统一取反为正充负放，见 [`read_pcs_power`]）
+/// PCS 实际有功功率字段（点位口径：负充正放，与下发点 2003 的 EMU 口径相反，
+/// 读取时在 [`PcsPowerSource`] 取反，口径说明见 [`crate::emu`] 的“功率符号约定”）
 pub const PCS_POWER_FIELD: &str = "pcs_actual_power";
 
 /// 复评时目标功率变化小于该值（kW）则不重复下发，避免每秒向 PCS 写同一个值
@@ -52,7 +55,7 @@ pub trait PowerLimitPolicy: Send + Sync {
 pub struct LimitCtx<'a> {
     pub dev_id: &'a str,
     pub reader: &'a dyn PointReader,
-    /// 上游（策略/计划曲线/手动）请求的有功功率，钳位前的值，正充负放
+    /// 上游（策略/计划曲线/手动）请求的有功功率，钳位前的值（EMU 口径）
     pub requested: f64,
 }
 
@@ -139,9 +142,41 @@ impl PowerLimit {
 /// 逻辑字段 key：每次拦截都重新 `resolve` 一次，这样管理端在覆盖表里改绑了设备/点位后
 /// （无需重启，调用一次 `reload` 即可），这里的钳位目标能立即跟着变，不会钳错点。
 pub struct PowerDispatchGuard {
-    field_key: &'static str,
+    target: GuardTarget,
     policies: Vec<Box<dyn PowerLimitPolicy>>,
     last: Mutex<Option<LastDispatch>>,
+}
+
+/// 守卫拦截的目标点
+enum GuardTarget {
+    /// 逻辑字段（单台 PCS 的 `pcs_active_power`），绑定可在字段绑定页改
+    Field(&'static str),
+    /// 固定设备上的固定点位（协调控制模式下 emu 设备的总有功设定，点位 18）。
+    /// 该点位按 `positive_is_discharge` 约定取值，可能与 EMU 口径相反：
+    /// 拦截时先换成 EMU 口径再交给各策略计算，写回时再换回去（切换点之一）
+    Point {
+        dev: &'static str,
+        point: &'static Point,
+        positive_is_discharge: bool,
+    },
+}
+
+impl GuardTarget {
+    /// 目标点位的取值 → EMU 口径（正充负放）；字段目标本身就是 EMU 口径
+    fn to_emu(&self, v: f64) -> f64 {
+        match self {
+            GuardTarget::Point {
+                positive_is_discharge: true,
+                ..
+            } => -v,
+            _ => v,
+        }
+    }
+
+    /// EMU 口径 → 目标点位的取值。取反是自身的逆，所以与 [`Self::to_emu`] 相同
+    fn from_emu(&self, v: f64) -> f64 {
+        self.to_emu(v)
+    }
 }
 
 /// 最近一次经过本守卫的下发，供周期复评使用
@@ -155,8 +190,26 @@ struct LastDispatch {
 
 impl PowerDispatchGuard {
     pub fn new(field_key: &'static str) -> Self {
+        Self::with_target(GuardTarget::Field(field_key))
+    }
+
+    /// 拦截固定设备上的固定点位，用于多 PCS 模式下作用在 EMU 总功率上
+    /// `positive_is_discharge` 为该点位的符号约定，见 [`GuardTarget::Point`]
+    pub(crate) fn new_for_point(
+        dev: &'static str,
+        point: &'static Point,
+        positive_is_discharge: bool,
+    ) -> Self {
+        Self::with_target(GuardTarget::Point {
+            dev,
+            point,
+            positive_is_discharge,
+        })
+    }
+
+    fn with_target(target: GuardTarget) -> Self {
         Self {
-            field_key,
+            target,
             policies: Vec::new(),
             last: Mutex::new(None),
         }
@@ -166,8 +219,24 @@ impl PowerDispatchGuard {
         self.policies.push(policy);
     }
 
-    pub fn field_key(&self) -> &'static str {
-        self.field_key
+    /// 把目标功率重新下发一遍（会再次经过本守卫）。`value` 为 EMU 口径
+    pub async fn redispatch(&self, value: f64) -> Result<(), StrategyError> {
+        let value = self.target.from_emu(value);
+        match &self.target {
+            GuardTarget::Field(key) => field_registry().dispatch(key, Val::F64(value)).await?,
+            GuardTarget::Point { dev, point, .. } => {
+                data_center()
+                    .dispatch(
+                        dev,
+                        vec![DownDataPoint {
+                            point: PointRef::Id(point.id),
+                            value: Val::F64(value),
+                        }],
+                    )
+                    .await?
+            }
+        }
+        Ok(())
     }
 
     /// 对 `requested` 求所有启用策略交集后的放行值；普通策略先钳，硬约束最后钳
@@ -198,7 +267,7 @@ impl PowerDispatchGuard {
         (v, hard_reason.or(soft_reason))
     }
 
-    /// 周期复评：用最近一次上游请求值重新求一遍放行值，
+    /// 周期复评（全部按 EMU 口径）：用最近一次上游请求值重新求一遍放行值，
     /// 与上次实际放行值相差超过死区时返回需要重新下发的**上游请求值**
     /// （重新走一遍拦截器，保持"记录请求值"的语义）
     pub fn pending_redispatch(&self, reader: &dyn PointReader) -> Option<f64> {
@@ -219,19 +288,32 @@ impl DispatchInterceptor for PowerDispatchGuard {
 
     /// 找到下发点列表中的目标功率点，用所有启用策略的交集限制钳位它的值
     fn intercept(&self, dev_id: &str, points: &mut [DownDataPoint], reader: &dyn PointReader) {
-        let Some(binding) = field_registry().resolve(self.field_key) else {
+        let point = match &self.target {
+            GuardTarget::Field(key) => {
+                let Some(binding) = field_registry().resolve(key) else {
+                    return;
+                };
+                if binding.dev_id != dev_id {
+                    return;
+                }
+                points.iter_mut().find(|it| it.point == binding.point)
+            }
+            GuardTarget::Point { dev, point, .. } => {
+                if *dev != dev_id {
+                    return;
+                }
+                points.iter_mut().find(|it| point.matches(&it.point))
+            }
+        };
+        let Some(point) = point else {
             return;
         };
-        if binding.dev_id != dev_id {
-            return;
-        }
-        let Some(point) = points.iter_mut().find(|it| it.point == binding.point) else {
-            return;
-        };
-        let Ok(value) = point.value.as_f64() else {
+        let Ok(raw) = point.value.as_f64() else {
             return;
         };
 
+        // 策略计算、last 记录都只用 EMU 口径，只有写回点位时换回点位口径
+        let value = self.target.to_emu(raw);
         let (clamped, reason) = self.evaluate(dev_id, value, reader);
         *self.last.lock() = Some(LastDispatch {
             dev_id: dev_id.to_string(),
@@ -239,8 +321,9 @@ impl DispatchInterceptor for PowerDispatchGuard {
             sent: clamped,
         });
         if let Some(reason) = reason {
-            tracing::warn!("[{dev_id}] 有功功率 {value} 被策略[{reason}]钳位到 {clamped}");
-            point.value = Val::F64(clamped);
+            let out = self.target.from_emu(clamped);
+            tracing::warn!("[{dev_id}] 有功功率 {raw} 被策略[{reason}]钳位到 {out}");
+            point.value = Val::F64(out);
         }
     }
 }
@@ -298,9 +381,38 @@ fn read_field(reader: &dyn PointReader, key: &str) -> Option<f64> {
         .filter(|v| v.is_finite())
 }
 
-/// 读取 PCS 实际有功功率，取反后与下发口径一致（正充负放）
-fn read_pcs_power(reader: &dyn PointReader) -> Option<f64> {
-    read_field(reader, PCS_POWER_FIELD).map(|v| -v)
+/// 防逆流、需量保护读取“PCS 当前实际功率”的来源。构造策略时决定，计算时不读全局配置
+#[derive(Debug, Clone, Copy, Default)]
+pub enum PcsPowerSource {
+    /// 单台：字段 `pcs_actual_power`（点位口径负充正放）
+    #[default]
+    Field,
+    /// 协调控制：emu 点位 20 总有功实测，按协调控制的符号约定取值
+    Coordinator { positive_is_discharge: bool },
+}
+
+impl PcsPowerSource {
+    /// 切换点：读取 PCS 实际有功功率并换算为 EMU 口径（正充负放）
+    fn read(self, reader: &dyn PointReader) -> Option<f64> {
+        match self {
+            PcsPowerSource::Field => read_field(reader, PCS_POWER_FIELD).map(|v| -v),
+            PcsPowerSource::Coordinator {
+                positive_is_discharge,
+            } => {
+                let v = reader
+                    .read("emu", crate::emu::TOTAL_P.id)?
+                    .value
+                    .as_f64()
+                    .ok()
+                    .filter(|v| v.is_finite())?;
+                Some(crate::emu::coordinator::convert_sign(
+                    v,
+                    positive_is_discharge,
+                    false,
+                ))
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -324,7 +436,7 @@ fn note_validity(state: &mut HysteresisState, valid: bool, name: &str) {
 
 /// 防逆流：限制放电功率，使关口反送不超过阈值。
 ///
-/// 符号：功率正充负放，关口取电为正。下发后关口功率预估为
+/// 符号：功率为 EMU 口径，关口取电为正（见 [`crate::emu`] 的“功率符号约定”）。下发后关口功率预估为
 /// `g_after = P_grid + (P_set - P_pcs)`，`g_free` 为按上游请求值下发时的预估。
 /// - 触发：`g_free < -阈值`
 /// - 生效期间：目标 `g_after >= -阈值 + 回差`，即 `P_set >= P_pcs - P_grid - 阈值 + 回差`
@@ -333,6 +445,7 @@ fn note_validity(state: &mut HysteresisState, valid: bool, name: &str) {
 /// 关口表或 PCS 功率读不到时，保守地禁止放电。
 pub struct AntiBackflowPolicy {
     cfg: &'static PowerGuardConfig,
+    source: PcsPowerSource,
     state: Mutex<HysteresisState>,
 }
 
@@ -340,8 +453,15 @@ impl AntiBackflowPolicy {
     pub fn new(cfg: &'static PowerGuardConfig) -> Self {
         Self {
             cfg,
+            source: PcsPowerSource::Field,
             state: Mutex::new(HysteresisState::default()),
         }
+    }
+
+    /// 指定 PCS 实际功率的来源（协调控制模式下改读总有功实测）
+    pub fn with_source(mut self, source: PcsPowerSource) -> Self {
+        self.source = source;
+        self
     }
 }
 
@@ -357,7 +477,7 @@ impl PowerLimitPolicy for AntiBackflowPolicy {
     fn limit(&self, ctx: &LimitCtx) -> PowerLimit {
         let mut state = self.state.lock();
         let grid = read_field(ctx.reader, GRID_POWER_FIELD);
-        let pcs = read_pcs_power(ctx.reader);
+        let pcs = self.source.read(ctx.reader);
         let (Some(grid), Some(pcs)) = (grid, pcs) else {
             note_validity(&mut state, false, self.name());
             return PowerLimit::at_least(0.0, "防逆流-功率数据无效禁放");
@@ -394,6 +514,7 @@ impl PowerLimitPolicy for AntiBackflowPolicy {
 /// 目前按瞬时功率判断，15 分钟滑窗需量预测留作后续扩展。
 pub struct DemandGuardPolicy {
     cfg: &'static PowerGuardConfig,
+    source: PcsPowerSource,
     state: Mutex<HysteresisState>,
 }
 
@@ -401,8 +522,15 @@ impl DemandGuardPolicy {
     pub fn new(cfg: &'static PowerGuardConfig) -> Self {
         Self {
             cfg,
+            source: PcsPowerSource::Field,
             state: Mutex::new(HysteresisState::default()),
         }
+    }
+
+    /// 指定 PCS 实际功率的来源（协调控制模式下改读总有功实测）
+    pub fn with_source(mut self, source: PcsPowerSource) -> Self {
+        self.source = source;
+        self
     }
 }
 
@@ -418,7 +546,7 @@ impl PowerLimitPolicy for DemandGuardPolicy {
     fn limit(&self, ctx: &LimitCtx) -> PowerLimit {
         let mut state = self.state.lock();
         let grid = read_field(ctx.reader, GRID_POWER_FIELD);
-        let pcs = read_pcs_power(ctx.reader);
+        let pcs = self.source.read(ctx.reader);
         let (Some(grid), Some(pcs)) = (grid, pcs) else {
             note_validity(&mut state, false, self.name());
             state.active = false;
@@ -566,6 +694,57 @@ mod tests {
         guard.register(Box::new(AntiBackflowPolicy::new(Box::leak(Box::default()))));
         let r = reader(-10.0, -50.0);
         assert_eq!(guard.evaluate("pcs", -50.0, &r), (-50.0, None));
+    }
+
+    #[test]
+    fn pcs_power_source_converts_to_emu_sign() {
+        let mut r = MockReader::default();
+        r.0.insert(("emu".to_string(), crate::emu::TOTAL_P.id), 30.0);
+        // 正放负充约定下 +30 是放电，EMU 口径为 -30
+        let src = PcsPowerSource::Coordinator {
+            positive_is_discharge: true,
+        };
+        assert_eq!(src.read(&r), Some(-30.0));
+        let src = PcsPowerSource::Coordinator {
+            positive_is_discharge: false,
+        };
+        assert_eq!(src.read(&r), Some(30.0));
+        assert_eq!(
+            PcsPowerSource::Coordinator {
+                positive_is_discharge: true
+            }
+            .read(&MockReader::default()),
+            None
+        );
+    }
+
+    #[test]
+    fn point_target_converts_sign_before_policies() {
+        // 协调控制点位按“正放负充”取值：+100 是放电、-100 是充电
+        let mut guard = PowerDispatchGuard::new_for_point("emu", &crate::emu::TOTAL_P_SET, true);
+        guard.register(Box::new(EmuPolicy));
+        let send = |guard: &PowerDispatchGuard, r: &MockReader, v: f64| {
+            let mut pts = vec![DownDataPoint {
+                point: PointRef::Id(crate::emu::TOTAL_P_SET.id),
+                value: Val::F64(v),
+            }];
+            guard.intercept("emu", &mut pts, r);
+            pts[0].value.as_f64().unwrap()
+        };
+        let mut r = MockReader::default();
+        r.set_permission(2); // 禁放
+        assert_eq!(send(&guard, &r, 100.0), 0.0);
+        assert_eq!(send(&guard, &r, -100.0), -100.0);
+        r.set_permission(1); // 禁充
+        assert_eq!(send(&guard, &r, -100.0), 0.0);
+        assert_eq!(send(&guard, &r, 100.0), 100.0);
+        // 其它设备、其它点位不拦截
+        let mut other = vec![DownDataPoint {
+            point: PointRef::Id(crate::emu::TOTAL_P_SET.id),
+            value: Val::F64(-100.0),
+        }];
+        guard.intercept("pcs", &mut other, &r);
+        assert_eq!(other[0].value.as_f64().unwrap(), -100.0);
     }
 
     #[test]
