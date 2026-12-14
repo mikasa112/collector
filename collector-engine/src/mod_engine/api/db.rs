@@ -762,12 +762,22 @@ mod tests {
         pool
     }
 
-    async fn query(pool: &sqlx::SqlitePool, p: &DbPerm, sql: &str, params: &[Json]) -> Result<usize, String> {
+    async fn query(
+        pool: &sqlx::SqlitePool,
+        p: &DbPerm,
+        sql: &str,
+        params: &[Json],
+    ) -> Result<usize, String> {
         let mut conn = pool.acquire().await.unwrap();
         run_query(&mut conn, p, sql, params).await.map(|r| r.len())
     }
 
-    async fn exec(pool: &sqlx::SqlitePool, p: &DbPerm, sql: &str, params: &[Json]) -> (Result<u64, String>, BTreeSet<String>) {
+    async fn exec(
+        pool: &sqlx::SqlitePool,
+        p: &DbPerm,
+        sql: &str,
+        params: &[Json],
+    ) -> (Result<u64, String>, BTreeSet<String>) {
         let mut conn = pool.acquire().await.unwrap();
         let (r, w) = run_exec(&mut conn, p, sql, params).await;
         (r.map(|o| o.changes), w)
@@ -839,19 +849,27 @@ mod tests {
     #[tokio::test]
     async fn query_allowed_table() {
         let pool = test_pool().await;
-        assert_eq!(query(&pool, &perm(&["t_a"], &[]), "select * from t_a", &[]).await, Ok(2));
+        assert_eq!(
+            query(&pool, &perm(&["t_a"], &[]), "select * from t_a", &[]).await,
+            Ok(2)
+        );
     }
 
     #[tokio::test]
     async fn query_without_table_needs_no_perm() {
         let pool = test_pool().await;
-        assert_eq!(query(&pool, &DbPerm::default(), "select 1", &[]).await, Ok(1));
+        assert_eq!(
+            query(&pool, &DbPerm::default(), "select 1", &[]).await,
+            Ok(1)
+        );
     }
 
     #[tokio::test]
     async fn query_denied_table() {
         let pool = test_pool().await;
-        let e = query(&pool, &perm(&["t_a"], &[]), "select * from t_secret", &[]).await.unwrap_err();
+        let e = query(&pool, &perm(&["t_a"], &[]), "select * from t_secret", &[])
+            .await
+            .unwrap_err();
         assert!(e.contains("t_secret") && e.contains("读权限"), "{e}");
     }
 
@@ -873,14 +891,21 @@ mod tests {
     #[tokio::test]
     async fn query_case_insensitive_table_name() {
         let pool = test_pool().await;
-        assert_eq!(query(&pool, &perm(&["t_a"], &[]), "select * from T_A", &[]).await, Ok(2));
+        assert_eq!(
+            query(&pool, &perm(&["t_a"], &[]), "select * from T_A", &[]).await,
+            Ok(2)
+        );
     }
 
     #[tokio::test]
     async fn query_is_read_only() {
         let pool = test_pool().await;
         let p = perm(&["*"], &["*"]); // 即使有写权限，query 也不能写
-        for sql in ["delete from t_a", "update t_a set v = 9", "insert into t_a(v) values (1)"] {
+        for sql in [
+            "delete from t_a",
+            "update t_a set v = 9",
+            "insert into t_a(v) values (1)",
+        ] {
             let e = query(&pool, &p, sql, &[]).await.unwrap_err();
             assert!(e.contains("只读"), "{sql}: {e}");
         }
@@ -892,16 +917,33 @@ mod tests {
         let pool = test_pool().await;
         let p = perm(&["t_a"], &[]);
         let evil = Json::String("1 or 1=1".into());
-        assert_eq!(query(&pool, &p, "select * from t_a where id = ?", &[evil]).await, Ok(0));
-        assert_eq!(query(&pool, &p, "select * from t_a where id = ?", &[Json::from(1)]).await, Ok(1));
+        assert_eq!(
+            query(&pool, &p, "select * from t_a where id = ?", &[evil]).await,
+            Ok(0)
+        );
+        assert_eq!(
+            query(
+                &pool,
+                &p,
+                "select * from t_a where id = ?",
+                &[Json::from(1)]
+            )
+            .await,
+            Ok(1)
+        );
     }
 
     #[tokio::test]
     async fn query_row_limit() {
         let pool = test_pool().await;
-        let sql = format!("with recursive c(n) as (select 1 union all select n+1 from c where n < {}) select n from c", MAX_ROWS + 1);
+        let sql = format!(
+            "with recursive c(n) as (select 1 union all select n+1 from c where n < {}) select n from c",
+            MAX_ROWS + 1
+        );
         // 递归 CTE 不访问用户表，不需要表权限
-        let e = query(&pool, &DbPerm::default(), &sql, &[]).await.unwrap_err();
+        let e = query(&pool, &DbPerm::default(), &sql, &[])
+            .await
+            .unwrap_err();
         assert!(e.contains("超过"), "{e}");
     }
 
@@ -911,17 +953,34 @@ mod tests {
     async fn exec_allowed_and_reports_tables() {
         let pool = test_pool().await;
         let p = perm(&[], &["t_a"]);
-        let (r, w) = exec(&pool, &p, "update t_a set v = ? where id = 1", &[Json::from(7)]).await;
+        let (r, w) = exec(
+            &pool,
+            &p,
+            "update t_a set v = ? where id = 1",
+            &[Json::from(7)],
+        )
+        .await;
         assert_eq!(r, Ok(1));
         assert_eq!(w, BTreeSet::from(["t_a".to_string()]));
-        assert_eq!(query(&pool, &p, "select * from t_a where v = 7", &[]).await, Ok(1));
+        assert_eq!(
+            query(&pool, &p, "select * from t_a where v = 7", &[]).await,
+            Ok(1)
+        );
     }
 
     #[tokio::test]
     async fn exec_insert_returns_last_id() {
         let pool = test_pool().await;
         let mut conn = pool.acquire().await.unwrap();
-        let r = run_exec(&mut conn, &perm(&[], &["t_a"]), "insert into t_a(v) values (5)", &[]).await.0.unwrap();
+        let r = run_exec(
+            &mut conn,
+            &perm(&[], &["t_a"]),
+            "insert into t_a(v) values (5)",
+            &[],
+        )
+        .await
+        .0
+        .unwrap();
         assert_eq!((r.changes, r.last_id), (1, 3));
     }
 
@@ -931,7 +990,16 @@ mod tests {
         let p = perm(&["t_a"], &["t_b"]); // t_a 只读
         let (r, _) = exec(&pool, &p, "update t_a set v = 99", &[]).await;
         assert!(r.unwrap_err().contains("写权限"));
-        assert_eq!(query(&pool, &perm(&["t_a"], &[]), "select * from t_a where v = 99", &[]).await, Ok(0));
+        assert_eq!(
+            query(
+                &pool,
+                &perm(&["t_a"], &[]),
+                "select * from t_a where v = 99",
+                &[]
+            )
+            .await,
+            Ok(0)
+        );
     }
 
     #[tokio::test]
@@ -950,14 +1018,32 @@ mod tests {
     async fn exec_trigger_indirect_write_is_checked_and_reported() {
         let pool = test_pool().await;
         // 只有 t_b 写权限：触发器会间接写 t_audit，必须被拒绝
-        let (r, _) = exec(&pool, &perm(&[], &["t_b"]), "insert into t_b(v) values (1)", &[]).await;
+        let (r, _) = exec(
+            &pool,
+            &perm(&[], &["t_b"]),
+            "insert into t_b(v) values (1)",
+            &[],
+        )
+        .await;
         assert!(r.unwrap_err().contains("t_audit"));
         // 整条语句回滚，t_b 不应有数据
-        assert_eq!(query(&pool, &perm(&["t_b"], &[]), "select * from t_b", &[]).await, Ok(0));
+        assert_eq!(
+            query(&pool, &perm(&["t_b"], &[]), "select * from t_b", &[]).await,
+            Ok(0)
+        );
         // 两张都授权：成功且 written 里含间接写入的表
-        let (r, w) = exec(&pool, &perm(&[], &["t_b", "t_audit"]), "insert into t_b(v) values (1)", &[]).await;
+        let (r, w) = exec(
+            &pool,
+            &perm(&[], &["t_b", "t_audit"]),
+            "insert into t_b(v) values (1)",
+            &[],
+        )
+        .await;
         assert_eq!(r, Ok(1));
-        assert_eq!(w, BTreeSet::from(["t_audit".to_string(), "t_b".to_string()]));
+        assert_eq!(
+            w,
+            BTreeSet::from(["t_audit".to_string(), "t_b".to_string()])
+        );
     }
 
     #[tokio::test]
@@ -989,9 +1075,24 @@ mod tests {
     async fn exec_rejects_multi_statement_atomically() {
         let pool = test_pool().await;
         let p = perm(&[], &["*"]);
-        let (r, _) = exec(&pool, &p, "update t_a set v = 100; update t_a set v = 200", &[]).await;
+        let (r, _) = exec(
+            &pool,
+            &p,
+            "update t_a set v = 100; update t_a set v = 200",
+            &[],
+        )
+        .await;
         assert!(r.unwrap_err().contains("单条"));
-        assert_eq!(query(&pool, &perm(&["t_a"], &[]), "select * from t_a where v in (100,200)", &[]).await, Ok(0));
+        assert_eq!(
+            query(
+                &pool,
+                &perm(&["t_a"], &[]),
+                "select * from t_a where v in (100,200)",
+                &[]
+            )
+            .await,
+            Ok(0)
+        );
     }
 
     #[tokio::test]
@@ -1001,11 +1102,20 @@ mod tests {
         // 若 authorizer 残留，这里的 DDL 会失败
         let (r, _) = exec(&pool, &perm(&[], &[]), "update t_a set v = 1", &[]).await;
         assert!(r.is_err());
-        sqlx::query("create table t_after (id integer)").execute(&pool).await.unwrap();
-        sqlx::query("select * from t_secret").fetch_all(&pool).await.unwrap();
+        sqlx::query("create table t_after (id integer)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("select * from t_secret")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
         // 成功路径也一样
         let _ = query(&pool, &perm(&["t_a"], &[]), "select * from t_a", &[]).await;
-        sqlx::query("select * from t_secret").fetch_all(&pool).await.unwrap();
+        sqlx::query("select * from t_secret")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -1021,7 +1131,14 @@ mod tests {
         .await;
         assert_eq!(r, Ok(1));
         let mut conn = pool.acquire().await.unwrap();
-        let rows = run_query(&mut conn, &p, "select v, note, f from t_a where id = 3", &[]).await.unwrap();
+        let rows = run_query(
+            &mut conn,
+            &p,
+            "select v, note, f from t_a where id = 3",
+            &[],
+        )
+        .await
+        .unwrap();
         let lua = Lua::new();
         let t = row_to_lua(&lua, &rows[0]).unwrap();
         assert_eq!(t.get::<i64>("v").unwrap(), 42);
@@ -1033,7 +1150,14 @@ mod tests {
     async fn null_columns_are_absent_in_lua_row() {
         let pool = test_pool().await;
         let mut conn = pool.acquire().await.unwrap();
-        let rows = run_query(&mut conn, &perm(&["t_a"], &[]), "select v, note, f from t_a where id = 2", &[]).await.unwrap();
+        let rows = run_query(
+            &mut conn,
+            &perm(&["t_a"], &[]),
+            "select v, note, f from t_a where id = 2",
+            &[],
+        )
+        .await
+        .unwrap();
         let lua = Lua::new();
         let t = row_to_lua(&lua, &rows[0]).unwrap();
         assert_eq!(t.get::<i64>("v").unwrap(), 2);
@@ -1045,7 +1169,10 @@ mod tests {
 
     #[tokio::test]
     async fn make_log_formats_success_failure_and_truncates() {
-        let ok: Result<ExecOk, String> = Ok(ExecOk { changes: 3, last_id: 0 });
+        let ok: Result<ExecOk, String> = Ok(ExecOk {
+            changes: 3,
+            last_id: 0,
+        });
         let w = BTreeSet::from(["t_a".to_string(), "t_b".to_string()]);
         let e = make_log("update t_a set v=?", &[Json::from(1)], &w, &ok);
         assert_eq!(e.target, "t_a,t_b");
@@ -1066,7 +1193,11 @@ mod tests {
     async fn write_log_inserts_row() {
         let pool = test_pool().await;
         let mut conn = pool.acquire().await.unwrap();
-        let entry = LogEntry { target: "t_a".into(), content: "update ...".into(), result: "成功: 影响 1 行".into() };
+        let entry = LogEntry {
+            target: "t_a".into(),
+            content: "update ...".into(),
+            result: "成功: 影响 1 行".into(),
+        };
         write_log(&mut conn, "lua:demo.lua", &entry, "（事务已回滚）").await;
         drop(conn);
         let row: (String, String, String, String) =
@@ -1108,7 +1239,10 @@ mod tests {
 
         let lua = Lua::new();
         lua.globals()
-            .set("db", create_db_table(&lua, perm(&[], &["t_a"]), "e2e.lua".into()).unwrap())
+            .set(
+                "db",
+                create_db_table(&lua, perm(&[], &["t_a"]), "e2e.lua".into()).unwrap(),
+            )
             .unwrap();
         lua.load(
             r#"
@@ -1163,13 +1297,22 @@ mod tests {
         .exec_async()
         .await
         .unwrap();
-        let v: (i64,) = sqlx::query_as("select v from t_a where id = 1").fetch_one(&pool).await.unwrap();
+        let v: (i64,) = sqlx::query_as("select v from t_a where id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(v.0, 40, "遗弃的事务应已回滚");
         // 两条连接都能正常做不受限的操作（authorizer 未残留）
         let mut a = pool.acquire().await.unwrap();
         let mut b = pool.acquire().await.unwrap();
-        sqlx::query("select * from t_secret").fetch_all(&mut *a).await.unwrap();
-        sqlx::query("select * from t_secret").fetch_all(&mut *b).await.unwrap();
+        sqlx::query("select * from t_secret")
+            .fetch_all(&mut *a)
+            .await
+            .unwrap();
+        sqlx::query("select * from t_secret")
+            .fetch_all(&mut *b)
+            .await
+            .unwrap();
         drop((a, b));
 
         // 操作日志：每次 db.exec / tx:exec 都有记录，含被拒绝的和回滚的
@@ -1180,7 +1323,11 @@ mod tests {
         .await
         .unwrap();
         assert!(logs.iter().all(|l| l.0 == "lua:e2e.lua"));
-        let find = |needle: &str| logs.iter().find(|l| l.2.contains(needle)).unwrap_or_else(|| panic!("缺日志: {needle} in {logs:?}"));
+        let find = |needle: &str| {
+            logs.iter()
+                .find(|l| l.2.contains(needle))
+                .unwrap_or_else(|| panic!("缺日志: {needle} in {logs:?}"))
+        };
         let l = find("set v = ? where id = 1");
         assert!(l.1 == "t_a" && l.2.contains("params=[10]") && l.3.starts_with("成功"));
         assert!(find("insert into t_secret").3.starts_with("失败"));

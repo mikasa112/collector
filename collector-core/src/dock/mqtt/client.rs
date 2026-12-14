@@ -108,7 +108,10 @@ impl MqttClient {
     pub async fn stop(&self) -> Result<(), MqttClientError> {
         let _ = self.watch_tx.send(true);
         // The request queue can be full while the broker is disconnected.
-        if !matches!(time::timeout(Duration::from_secs(1), self.client.disconnect()).await, Ok(Ok(()))) {
+        if !matches!(
+            time::timeout(Duration::from_secs(1), self.client.disconnect()).await,
+            Ok(Ok(()))
+        ) {
             warn!("Could not enqueue MQTT disconnect request");
         }
         let mut task_guard = self.tasks.lock().await;

@@ -46,8 +46,8 @@ fn open(link: &Link, timeout: Duration) -> Result<Client<SerialStream>, String> 
             2 => StopBits::Two,
             _ => StopBits::One,
         });
-    let port = SerialStream::open(&builder)
-        .map_err(|e| format!("打开串口 {} 失败: {e}", link.tty))?;
+    let port =
+        SerialStream::open(&builder).map_err(|e| format!("打开串口 {} 失败: {e}", link.tty))?;
     Ok(Client::new(
         port,
         ClientConfig {

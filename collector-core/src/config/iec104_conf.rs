@@ -374,11 +374,19 @@ mod tests {
             r
         };
         assert!(Iec104Config::build(&row("yk", Some(1.0))).unwrap().select);
-        assert!(Iec104Config::build(&row("yk_double", Some(1.0))).unwrap().select);
+        assert!(
+            Iec104Config::build(&row("yk_double", Some(1.0)))
+                .unwrap()
+                .select
+        );
         assert!(!Iec104Config::build(&row("yk", Some(0.0))).unwrap().select);
         assert!(!Iec104Config::build(&row("yk", None)).unwrap().select);
         // 非遥控点配置了 select 被忽略
-        assert!(!Iec104Config::build(&row("yt_short", Some(1.0))).unwrap().select);
+        assert!(
+            !Iec104Config::build(&row("yt_short", Some(1.0)))
+                .unwrap()
+                .select
+        );
     }
 
     #[test]
@@ -391,7 +399,12 @@ mod tests {
         let yk: Vec<_> = configs.iter().filter(|c| c.kind == PointKind::Yk).collect();
         assert_eq!(yk.len(), 2);
         assert!(yk.iter().all(|c| c.select));
-        assert!(configs.iter().filter(|c| c.kind != PointKind::Yk).all(|c| !c.select));
+        assert!(
+            configs
+                .iter()
+                .filter(|c| c.kind != PointKind::Yk)
+                .all(|c| !c.select)
+        );
         assert_eq!(configs.len(), 88);
     }
 

@@ -182,14 +182,28 @@ impl ModbusServer {
                     let current = state.table.read().clone();
                     let mut new_tbl = (*current).clone();
                     for point in snapshot.iter() {
-                        let Some(cfg_indices) = point_index.get(&point.id) else { continue; };
+                        let Some(cfg_indices) = point_index.get(&point.id) else {
+                            continue;
+                        };
                         for &ci in cfg_indices {
                             let cfg = &configs[ci];
                             if let Some(reg_val) = cfg.encode_val(&point.value) {
                                 match reg_val {
-                                    RegValue::Bool(b) => new_tbl.write_bool(cfg.register_type, cfg.register_address, b),
-                                    RegValue::Word(w) => new_tbl.write_u16(cfg.register_type, cfg.register_address, w),
-                                    RegValue::DWord(dw) => new_tbl.write_u16_pair(cfg.register_type, cfg.register_address, dw),
+                                    RegValue::Bool(b) => new_tbl.write_bool(
+                                        cfg.register_type,
+                                        cfg.register_address,
+                                        b,
+                                    ),
+                                    RegValue::Word(w) => new_tbl.write_u16(
+                                        cfg.register_type,
+                                        cfg.register_address,
+                                        w,
+                                    ),
+                                    RegValue::DWord(dw) => new_tbl.write_u16_pair(
+                                        cfg.register_type,
+                                        cfg.register_address,
+                                        dw,
+                                    ),
                                 }
                             }
                         }

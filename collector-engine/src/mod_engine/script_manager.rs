@@ -9,10 +9,10 @@ use collector_core::{dev::can_bus::SharedCanBus, dock::mqtt::MqttOverrideStore};
 use tokio_util::sync::CancellationToken;
 
 use crate::mod_engine::{
+    api::db::DbPerm,
     api::store::{LuaStore, new_store},
     engine::{ModEngine, ModEngineHandle},
     global_bus::GlobalBus,
-    api::db::DbPerm,
     manifest::{MANIFEST_FILE, Manifest},
     script_loader::{self, ScriptMeta},
     watcher::{FileEvent, watch_dir},

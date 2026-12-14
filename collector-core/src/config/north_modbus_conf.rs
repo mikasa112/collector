@@ -168,7 +168,11 @@ mod tests {
             scale,
             offset,
             byte_order: Some(ByteOrder::AB),
-            point_source: PointSource { source: "t".into(), point_id: 1, point_key: "k".into() },
+            point_source: PointSource {
+                source: "t".into(),
+                point_id: 1,
+                point_key: "k".into(),
+            },
         }
     }
 
@@ -190,7 +194,10 @@ mod tests {
 
     #[test]
     fn negative_i16_is_twos_complement() {
-        assert_eq!(word(&cfg(ModbusDataType::I16, 0.1, 0.0), -12.5) as i16, -125);
+        assert_eq!(
+            word(&cfg(ModbusDataType::I16, 0.1, 0.0), -12.5) as i16,
+            -125
+        );
     }
 
     #[test]

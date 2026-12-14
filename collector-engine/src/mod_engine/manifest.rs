@@ -68,15 +68,14 @@ impl Manifest {
             match item? {
                 Value::String(s) => out.push((s.to_str()?.to_string(), Entry::default())),
                 Value::Table(t) => {
-                    let file: String = t.get("file").map_err(|_| {
-                        mlua::Error::runtime("总纲表项缺少 file 字段（字符串）")
-                    })?;
+                    let file: String = t
+                        .get("file")
+                        .map_err(|_| mlua::Error::runtime("总纲表项缺少 file 字段（字符串）"))?;
                     let db = match t.get::<Value>("db")? {
                         Value::Nil => DbPerm::default(),
-                        Value::Table(d) => DbPerm::new(
-                            name_list(&d, "read")?,
-                            name_list(&d, "write")?,
-                        ),
+                        Value::Table(d) => {
+                            DbPerm::new(name_list(&d, "read")?, name_list(&d, "write")?)
+                        }
                         _ => return Err(mlua::Error::runtime("db 必须是 table")),
                     };
                     out.push((file, Entry { db }));

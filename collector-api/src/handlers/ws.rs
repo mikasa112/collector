@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use chrono::TimeZone;
 use collector_core::{
     center::data_center,
     core::point::{DataPoint, PointId, Val, Words},
@@ -14,7 +15,6 @@ use salvo::{
     prelude::WebSocketUpgrade,
     websocket::{Message, WebSocket},
 };
-use chrono::TimeZone;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::{self, Instant};
@@ -575,7 +575,8 @@ async fn query_history(cursor: &mut Option<HistoryCursor>) -> Result<HistoryCurv
         _ => (true, None, None),
     };
 
-    let pcs_power = query_series("pcs_data", "pcs_p_total", &day_start, &day_end, pcs_since).await?;
+    let pcs_power =
+        query_series("pcs_data", "pcs_p_total", &day_start, &day_end, pcs_since).await?;
     let soc = query_series("bcu_data", "soc", &day_start, &day_end, soc_since).await?;
 
     // 推进游标：取本次最后一个点的 ts；增量为空时沿用旧值
@@ -733,7 +734,9 @@ mod history_compact_tests {
 
     #[test]
     fn 体积对比() {
-        let pts: Vec<_> = (0..950).map(|i| pt(i, 123.456789012345 + i as f64)).collect();
+        let pts: Vec<_> = (0..950)
+            .map(|i| pt(i, 123.456789012345 + i as f64))
+            .collect();
         let old = serde_json::to_string(&pts).unwrap().len();
         let new = serde_json::to_string(&CompactSeries::from_points(&pts, 2))
             .unwrap()

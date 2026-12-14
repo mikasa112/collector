@@ -10,7 +10,9 @@ async fn main() {
     let dir = std::env::temp_dir().join(format!("collector-db-check-{}", std::process::id()));
     tokio::fs::create_dir_all(&dir).await.unwrap();
     let db_path = dir.join("test.db");
-    tokio::fs::copy("data.db", &db_path).await.expect("需在仓库根目录运行");
+    tokio::fs::copy("data.db", &db_path)
+        .await
+        .expect("需在仓库根目录运行");
     let pool = init_database(DatabaseConfig {
         path: db_path.to_string_lossy().into(),
         ..Default::default()
@@ -86,23 +88,43 @@ end)"#,
     // 热更新权限：收回 hot.lua 的写权限后，运行中的脚本必须被重启并立即失去权限
     let read_hot = || {
         let s = std::fs::read_to_string(dir.join(".data/hot.json")).unwrap_or_default();
-        serde_json::from_str::<serde_json::Value>(&s).unwrap_or_default()["r"].as_str().unwrap_or("").to_string()
+        serde_json::from_str::<serde_json::Value>(&s).unwrap_or_default()["r"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
     };
-    let manifest = |write: &str| format!(
-        r#"return {{ {{ file = "t.lua", db = {{ read = {{"t_plan_curve_master"}}, write = {{"t_plan_curve_detail", "t_alarm"}} }} }}, "nodecl.lua", {{ file = "hot.lua", db = {{ write = {{{write}}} }} }} }}"#
-    );
-    tokio::fs::write(dir.join("hot.lua"), r#"MOD = { name = "hot" }
+    let manifest = |write: &str| {
+        format!(
+            r#"return {{ {{ file = "t.lua", db = {{ read = {{"t_plan_curve_master"}}, write = {{"t_plan_curve_detail", "t_alarm"}} }} }}, "nodecl.lua", {{ file = "hot.lua", db = {{ write = {{{write}}} }} }} }}"#
+        )
+    };
+    tokio::fs::write(
+        dir.join("hot.lua"),
+        r#"MOD = { name = "hot" }
 task.spawn(function()
   local r, e = db.exec("update t_plan_curve_detail set soc_limit = soc_limit where id = 129")
   save.set("r", r and "ok" or e)
-end)"#).await.unwrap();
-    tokio::fs::write(dir.join("_manifest.lua"), manifest("\"t_plan_curve_detail\"")).await.unwrap();
+end)"#,
+    )
+    .await
+    .unwrap();
+    tokio::fs::write(
+        dir.join("_manifest.lua"),
+        manifest("\"t_plan_curve_detail\""),
+    )
+    .await
+    .unwrap();
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     assert_eq!(read_hot(), "ok", "授权时应能写");
-    tokio::fs::write(dir.join("_manifest.lua"), manifest("")).await.unwrap();
+    tokio::fs::write(dir.join("_manifest.lua"), manifest(""))
+        .await
+        .unwrap();
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     let after = read_hot();
-    assert!(after.contains("无权限"), "收回权限后应立即生效，实际: {after}");
+    assert!(
+        after.contains("无权限"),
+        "收回权限后应立即生效，实际: {after}"
+    );
     println!(">>> 热更新权限收回已生效: {after}");
     shutdown.cancel();
     let _ = join.await;
@@ -117,7 +139,10 @@ end)"#).await.unwrap();
     for r in rows {
         println!("{} | {} | {} | {}", r.0, r.1, r.2, r.3);
     }
-    let still: (i64,) = sqlx::query_as("select count(*) from sqlite_master where name='t_alarm'").fetch_one(&pool).await.unwrap();
+    let still: (i64,) = sqlx::query_as("select count(*) from sqlite_master where name='t_alarm'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     println!("t_alarm 仍存在: {}", still.0 == 1);
     tokio::fs::remove_dir_all(&dir).await.ok();
 }
