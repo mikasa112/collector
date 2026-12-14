@@ -453,7 +453,7 @@ mod tests {
     use collector_core::core::point::DataPoint;
 
     use super::*;
-    use crate::emu::FIELDS;
+    use crate::emu::{FIELDS, POWER_GUARD_FIELDS};
 
     /// 只存数值的 mock 读取器，键为 (设备, 点位ID)
     #[derive(Default)]
@@ -490,6 +490,7 @@ mod tests {
 
     fn reader(grid: f64, pcs: f64) -> MockReader {
         field_registry().register(FIELDS);
+        field_registry().register(POWER_GUARD_FIELDS);
         let mut r = MockReader::default();
         r.set_field(GRID_POWER_FIELD, grid);
         r.set_field(PCS_POWER_FIELD, -pcs); // 点位口径为负充正放
@@ -532,6 +533,7 @@ mod tests {
     fn anti_backflow_forbids_discharge_without_data() {
         let p = AntiBackflowPolicy::new(cfg());
         field_registry().register(FIELDS);
+        field_registry().register(POWER_GUARD_FIELDS);
         let empty = MockReader::default();
         assert_eq!(eval(&p, &empty, -50.0), 0.0);
         assert_eq!(eval(&p, &empty, 30.0), 30.0); // 充电不受影响
@@ -554,6 +556,7 @@ mod tests {
     fn demand_guard_ignores_missing_data() {
         let p = DemandGuardPolicy::new(cfg());
         field_registry().register(FIELDS);
+        field_registry().register(POWER_GUARD_FIELDS);
         assert_eq!(eval(&p, &MockReader::default(), 20.0), 20.0);
     }
 

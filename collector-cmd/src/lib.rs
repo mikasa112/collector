@@ -115,7 +115,10 @@ async fn build_dev_manager(
     let mut manager = DevManager::new(devices, can_bus);
 
     if config_provider().program().emu.enable {
-        init_taos().await.expect("taos数据库初始化失败");
+        // 只有开启 TDengine 落库策略才初始化连接，未部署 TDengine 的项目不应因此启动失败
+        if config_provider().program().emu.strategies.taos_writer {
+            init_taos().await.expect("taos数据库初始化失败");
+        }
         if let Err(e) = get_runtime().await {
             tracing::error!("EMU运行时配置错误: {}", e);
         }

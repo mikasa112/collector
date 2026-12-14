@@ -19,6 +19,26 @@ pub struct Program {
 #[serde(default)]
 pub struct EmuProgram {
     pub enable: bool,
+    /// 可选策略开关，默认全部关闭，需按项目显式开启。
+    /// EMU 运行时、故障诊断是基础功能，始终启用，不在此列。
+    pub strategies: EmuStrategies,
+}
+
+/// EMU 可选策略的启停，启动时读取，运行中不可切换
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(default)]
+pub struct EmuStrategies {
+    /// SOC 保护：按充放电 SOC 限值得出充放电许可，禁充禁放时钳位有功功率。
+    /// 关闭后许可恒为“正常”，电池 SOC 越限不再有任何软件保护，仅依赖 BMS 自身保护
+    pub soc_protect: bool,
+    /// 热管理
+    pub tms: bool,
+    /// 计划曲线
+    pub planned_curve: bool,
+    /// TDengine 落库（开启时才会初始化 TDengine 连接）
+    pub taos_writer: bool,
+    /// 功率保护：防逆流、需量保护及其周期复评、参数点位 11~16
+    pub power_guard: bool,
 }
 
 #[derive(Deserialize, Debug, Clone)]

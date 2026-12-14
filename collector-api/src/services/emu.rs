@@ -1,6 +1,9 @@
-use collector_core::runtime::{
-    core::get_runtime,
-    emu::{PowerGuardConfig, PowerGuardUpdate},
+use collector_core::{
+    config::config_provider::config_provider,
+    runtime::{
+        core::get_runtime,
+        emu::{PowerGuardConfig, PowerGuardUpdate},
+    },
 };
 use serde::Serialize;
 
@@ -43,7 +46,19 @@ impl EmuService {
         Ok(Self {})
     }
 
+    /// SOC 保护未开启时限值不会生效，直接拒绝，避免调用方误以为改成功
+    fn ensure_soc_protect_enabled() -> ServiceResult<()> {
+        if config_provider().program().emu.strategies.soc_protect {
+            Ok(())
+        } else {
+            Err(ServiceError::BusinessLogic(
+                "SOC保护未启用（program.emu.strategies.soc_protect）".to_string(),
+            ))
+        }
+    }
+
     pub async fn soc_protect(&self) -> ServiceResult<SocProtectResp> {
+        Self::ensure_soc_protect_enabled()?;
         let runtime = get_runtime()
             .await
             .map_err(|e| ServiceError::InternalError(e.to_string()))?;
@@ -58,6 +73,7 @@ impl EmuService {
         charge_limit: Option<f64>,
         discharge_limit: Option<f64>,
     ) -> ServiceResult<SocProtectResp> {
+        Self::ensure_soc_protect_enabled()?;
         let runtime = get_runtime()
             .await
             .map_err(|e| ServiceError::InternalError(e.to_string()))?;
@@ -89,7 +105,19 @@ impl EmuService {
         })
     }
 
+    /// 功率保护策略未开启时，参数既不会被处理也不会生效，直接拒绝，避免调用方误以为改成功
+    fn ensure_power_guard_enabled() -> ServiceResult<()> {
+        if config_provider().program().emu.strategies.power_guard {
+            Ok(())
+        } else {
+            Err(ServiceError::BusinessLogic(
+                "功率保护策略未启用（program.emu.strategies.power_guard）".to_string(),
+            ))
+        }
+    }
+
     pub async fn power_guard(&self) -> ServiceResult<PowerGuardResp> {
+        Self::ensure_power_guard_enabled()?;
         let runtime = get_runtime()
             .await
             .map_err(|e| ServiceError::InternalError(e.to_string()))?;
@@ -98,6 +126,7 @@ impl EmuService {
 
     /// 修改防逆流/需量保护参数，只改传入的字段；整体校验通过才生效并落盘
     pub async fn set_power_guard(&self, update: PowerGuardUpdate) -> ServiceResult<PowerGuardResp> {
+        Self::ensure_power_guard_enabled()?;
         let runtime = get_runtime()
             .await
             .map_err(|e| ServiceError::InternalError(e.to_string()))?;

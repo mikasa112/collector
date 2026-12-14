@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use crate::{
     emu::{
-        FIELDS,
+        FIELDS, POWER_GUARD_FIELDS, TMS_FIELDS,
         cmd::{self, Command},
         emu_runtime, fault,
         guard_runtime::PowerGuardRuntime,
@@ -14,6 +14,7 @@ use crate::{
 };
 use collector_core::{
     center::{DataCenterError, data_center},
+    config::config_provider::config_provider,
     core::point::DownDataPoint,
     dev::{DeviceError, Executable, Identifiable, Lifecycle, LifecycleState, state::SharedState},
     runtime::core::get_runtime,
@@ -48,21 +49,51 @@ impl Emu {
             .expect("[engine] 运行时初始化失败")
             .emu_runtime
             .power_guard;
+        let switches = &config_provider().program().emu.strategies;
         let mut power_guard = PowerDispatchGuard::new("pcs_active_power");
-        power_guard.register(Box::new(EmuPolicy));
-        power_guard.register(Box::new(AntiBackflowPolicy::new(guard_cfg)));
-        power_guard.register(Box::new(DemandGuardPolicy::new(guard_cfg)));
+        // EmuPolicy 按 SOC 许可钳位，是硬约束，随 SOC 保护开关注册
+        if switches.soc_protect {
+            power_guard.register(Box::new(EmuPolicy));
+        }
+        if switches.power_guard {
+            power_guard.register(Box::new(AntiBackflowPolicy::new(guard_cfg)));
+            power_guard.register(Box::new(DemandGuardPolicy::new(guard_cfg)));
+        }
         let power_guard = Arc::new(power_guard);
-        let strategies: Arc<AsyncMutex<Vec<Box<dyn Strategy>>>> = Arc::new(AsyncMutex::new(vec![
-            Box::new(emu_runtime::EmuRuntime::new()),
+
+        // EMU 运行时、故障诊断始终启用；其余按 program.emu.strategies 决定，默认关闭
+        let mut list: Vec<Box<dyn Strategy>> = vec![
+            Box::new(emu_runtime::EmuRuntime::new(switches.soc_protect)),
             Box::new(fault::FaultDiagnosis::new(pool.clone())),
-            Box::new(tms::Tms::new()),
-            Box::new(planned_curve::PlannedCurve::new(pool.clone())),
-            Box::new(taos::TaosWriter::new()),
-            Box::new(PowerGuardRuntime::new(power_guard.clone(), guard_cfg)),
-        ]));
+        ];
+        if switches.tms {
+            list.push(Box::new(tms::Tms::new()));
+        }
+        if switches.planned_curve {
+            list.push(Box::new(planned_curve::PlannedCurve::new(pool.clone())));
+        }
+        if switches.taos_writer {
+            list.push(Box::new(taos::TaosWriter::new()));
+        }
+        if switches.power_guard {
+            list.push(Box::new(PowerGuardRuntime::new(
+                power_guard.clone(),
+                guard_cfg,
+            )));
+        }
+        tracing::info!(
+            "[engine] EMU 策略: {}",
+            list.iter().map(|s| s.name()).collect::<Vec<_>>().join("、")
+        );
+        let strategies: Arc<AsyncMutex<Vec<Box<dyn Strategy>>>> = Arc::new(AsyncMutex::new(list));
         // 统一注入 EMU 集中声明的字段清单，再让各策略补充注入自己独有的字段
         collector_core::field::field_registry().register(FIELDS);
+        if switches.tms {
+            collector_core::field::field_registry().register(TMS_FIELDS);
+        }
+        if switches.power_guard {
+            collector_core::field::field_registry().register(POWER_GUARD_FIELDS);
+        }
         {
             let list = strategies.lock().await;
             for s in list.iter() {

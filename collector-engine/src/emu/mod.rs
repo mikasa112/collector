@@ -82,7 +82,67 @@ pub(crate) const FIELDS: &[FieldSpec] = &[
         "pcs",
         Id(2003)
     ),
-    // 以下两个点位先预留占位（ID 9999 并不存在），上线前在字段绑定页改绑到真实点位；
+    // 以下为上电命令（EmuPower）用到的字段
+    field_spec!(
+        "bcu_dev_comm",
+        "BCU设备通信状态(0正常)",
+        Read,
+        "bcu",
+        Id(0xFFFF)
+    ),
+    field_spec!(
+        "pcs_dev_comm",
+        "PCS设备通信状态(0正常)",
+        Read,
+        "pcs",
+        Id(0xFFFF)
+    ),
+    field_spec!("bcu_power_on", "BCU上电", Write, "bcu", Id(3)),
+    field_spec!("pcs_remote", "PCS远程控制", Write, "pcs", Id(3006)),
+    field_spec!("pcs_clear_fault", "PCS清除故障", Write, "pcs", Id(3000)),
+    field_spec!("pcs_start", "PCS开机", Write, "pcs", Id(3001)),
+    field_spec!("pcs_vf_mode", "PCS VF离网模式", Write, "pcs", Id(2005)),
+    field_spec!(
+        "pcs_vf_voltage",
+        "PCS离网输出给定电压",
+        Write,
+        "pcs",
+        Id(2006)
+    ),
+];
+
+/// 热管理独有的字段，仅在 `program.emu.strategies.tms` 开启时注册。
+pub(crate) const TMS_FIELDS: &[FieldSpec] = &[
+    field_spec!("bcu_temp_max", "电池最高温度", Read, "bcu", Id(19)),
+    field_spec!("bcu_temp_min", "电池最低温度", Read, "bcu", Id(23)),
+    field_spec!("bcu_temp_avg", "电池平均温度", Read, "bcu", Id(27)),
+    field_spec!("tms_enable", "热管理机组启停", Write, "tms", Id(2000)),
+    field_spec!(
+        "tms_mode",
+        "热管理机组模式(1制冷2制热3循环)",
+        Write,
+        "tms",
+        Id(2001)
+    ),
+    field_spec!(
+        "tms_cooling_outlet_temp",
+        "制冷出水温度设定",
+        Write,
+        "tms",
+        Id(2002)
+    ),
+    field_spec!(
+        "tms_heating_outlet_temp",
+        "制热出水温度设定",
+        Write,
+        "tms",
+        Id(2004)
+    ),
+];
+
+/// 功率保护（防逆流、需量保护）独有的字段，仅在 `program.emu.strategies.power_guard` 开启时注册。
+pub(crate) const POWER_GUARD_FIELDS: &[FieldSpec] = &[
+    // 先预留占位（ID 9999 并不存在），上线前在字段绑定页改绑到真实点位；
     // 未绑定时防逆流会保守地禁止放电，因此默认关闭的保护功能不受影响
     field_spec!(
         "grid_active_power",

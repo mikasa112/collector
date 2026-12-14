@@ -120,7 +120,6 @@ impl PlannedCurve {
 
     /// 根据当前生效曲线与时间段，下发对应的有功功率设定
     async fn apply(&mut self) {
-        let center = data_center();
         let Ok(active) = self.active().await else {
             tracing::debug!("[计划曲线] 查询生效曲线失败");
             return;
@@ -143,7 +142,7 @@ impl PlannedCurve {
             return;
         }
         if let Some(limit) = detail.soc_limit
-            && let Some(current_soc) = center.read("bcu", 32)
+            && let Some(current_soc) = field_registry().read("soc").ok().flatten()
         {
             let soc = f64::try_from(current_soc.value);
             if let Ok(soc) = soc {

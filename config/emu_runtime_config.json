@@ -1,0 +1,14 @@
+{
+  "soc_protect": {
+    "charge_limit": 95.0,
+    "discharge_limit": 5.0
+  },
+  "power_guard": {
+    "anti_backflow_enable": false,
+    "anti_backflow_threshold": 0.0,
+    "anti_backflow_hysteresis": 2.0,
+    "demand_guard_enable": false,
+    "demand_limit": 100.0,
+    "demand_hysteresis": 5.0
+  }
+}

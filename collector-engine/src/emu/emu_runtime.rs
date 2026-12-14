@@ -19,11 +19,14 @@ use crate::{
     strategy::{Schedule, Strategy, StrategyError},
 };
 
-pub struct EmuRuntime {}
+pub struct EmuRuntime {
+    /// 是否启用 SOC 保护；关闭时不做 SOC 越限判断，许可恒为正常
+    soc_protect: bool,
+}
 
 impl EmuRuntime {
-    pub fn new() -> Self {
-        Self {}
+    pub fn new(soc_protect: bool) -> Self {
+        Self { soc_protect }
     }
 }
 
@@ -67,7 +70,9 @@ impl Strategy for EmuRuntime {
         runtime.emu_runtime.set_operation_mode(s);
         let charge_limit = runtime.emu_runtime.soc_protect.charge_limit();
         let discharge_limit = runtime.emu_runtime.soc_protect.discharge_limit();
-        let per = if soc >= charge_limit {
+        let per = if !self.soc_protect {
+            EmuPermission::Normal
+        } else if soc >= charge_limit {
             if bcu_current < 0.0 {
                 let _ = field_registry()
                     .dispatch("pcs_active_power", Val::F64(0.0))

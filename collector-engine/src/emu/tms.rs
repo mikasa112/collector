@@ -6,9 +6,9 @@ use crate::{
 };
 use async_trait::async_trait;
 use collector_core::{
-    center::{DataCenterError, data_center},
+    center::data_center,
     core::point::{DataPoint, DownDataPoint, PointRef, Val},
-    down,
+    field::field_registry,
 };
 use parking_lot::RwLock;
 
@@ -84,46 +84,45 @@ impl Tms {
 }
 
 impl Tms {
-    async fn set_enable(&self, enable: bool) -> Result<(), DataCenterError> {
-        data_center()
-            .dispatch("tms", vec![down!(id: 2000, Val::U8(enable as u8))])
+    async fn set_enable(&self, enable: bool) -> Result<(), StrategyError> {
+        field_registry()
+            .dispatch("tms_enable", Val::U8(enable as u8))
             .await?;
         Ok(())
     }
-    async fn set_mode(&self, mode: TmsMode) -> Result<(), DataCenterError> {
-        data_center()
-            .dispatch("tms", vec![down!(id: 2001, Val::U8(mode as u8))])
+    async fn set_mode(&self, mode: TmsMode) -> Result<(), StrategyError> {
+        field_registry()
+            .dispatch("tms_mode", Val::U8(mode as u8))
             .await?;
         Ok(())
     }
-    async fn set_outlet_cooling_temp(&self, temp: f64) -> Result<(), DataCenterError> {
-        data_center()
-            .dispatch("tms", vec![down!(id: 2002, Val::F64(temp))])
+    async fn set_outlet_cooling_temp(&self, temp: f64) -> Result<(), StrategyError> {
+        field_registry()
+            .dispatch("tms_cooling_outlet_temp", Val::F64(temp))
             .await?;
         Ok(())
     }
-    async fn set_outlet_heating_temp(&self, temp: f64) -> Result<(), DataCenterError> {
-        data_center()
-            .dispatch("tms", vec![down!(id: 2004, Val::F64(temp))])
+    async fn set_outlet_heating_temp(&self, temp: f64) -> Result<(), StrategyError> {
+        field_registry()
+            .dispatch("tms_heating_outlet_temp", Val::F64(temp))
             .await?;
         Ok(())
     }
-    async fn fallback_cooling(&self) -> Result<(), DataCenterError> {
+    async fn fallback_cooling(&self) -> Result<(), StrategyError> {
         self.set_mode(TmsMode::Cooling).await?;
         self.set_outlet_cooling_temp(22.0).await?;
         Ok(())
     }
-    async fn manual(&self) -> Result<(), DataCenterError> {
+    async fn manual(&self) -> Result<(), StrategyError> {
         self.push(SysTmsMode::Manual).await?;
         Ok(())
     }
-    async fn auto(&self) -> Result<(), DataCenterError> {
-        let center = data_center();
+    async fn auto(&self) -> Result<(), StrategyError> {
         let mode = *self.sys_tms_mode.read();
         if mode != SysTmsMode::Auto {
             return Ok(());
         }
-        let bcu_comm = center.read("bcu", 0xFFFF);
+        let bcu_comm = field_registry().read("bcu_dev_comm").ok().flatten();
         if let Some(bcu_comm) = bcu_comm
             && let Ok(v) = u32::try_from(bcu_comm.value)
             && v == 1
@@ -133,14 +132,20 @@ impl Tms {
             return Ok(());
         }
 
-        let t_max = center
-            .read("bcu", 19)
+        let t_max = field_registry()
+            .read("bcu_temp_max")
+            .ok()
+            .flatten()
             .and_then(|p| f64::try_from(p.value).ok());
-        let t_min = center
-            .read("bcu", 23)
+        let t_min = field_registry()
+            .read("bcu_temp_min")
+            .ok()
+            .flatten()
             .and_then(|p| f64::try_from(p.value).ok());
-        let t_vag = center
-            .read("bcu", 27)
+        let t_vag = field_registry()
+            .read("bcu_temp_avg")
+            .ok()
+            .flatten()
             .and_then(|p| f64::try_from(p.value).ok());
         let (Some(t_max), Some(t_min), Some(t_vag)) = (t_max, t_min, t_vag) else {
             self.fallback_cooling().await?;
@@ -162,14 +167,14 @@ impl Tms {
         self.push(SysTmsMode::Auto).await?;
         Ok(())
     }
-    async fn circulation(&self) -> Result<(), DataCenterError> {
+    async fn circulation(&self) -> Result<(), StrategyError> {
         self.set_enable(true).await?;
         self.set_mode(TmsMode::Circulation).await?;
         tracing::info!("[热管理] -> 自循环模式 机组仅水泵运行");
         self.push(SysTmsMode::Circulation).await?;
         Ok(())
     }
-    async fn level1_cooling(&self) -> Result<(), DataCenterError> {
+    async fn level1_cooling(&self) -> Result<(), StrategyError> {
         self.set_enable(true).await?;
         self.set_mode(TmsMode::Cooling).await?;
         self.set_outlet_cooling_temp(24.0).await?;
@@ -177,7 +182,7 @@ impl Tms {
         self.push(SysTmsMode::Level1Cooling).await?;
         Ok(())
     }
-    async fn level2_cooling(&self) -> Result<(), DataCenterError> {
+    async fn level2_cooling(&self) -> Result<(), StrategyError> {
         self.set_enable(true).await?;
         self.set_mode(TmsMode::Cooling).await?;
         self.set_outlet_cooling_temp(22.0).await?;
@@ -185,7 +190,7 @@ impl Tms {
         self.push(SysTmsMode::Level2Cooling).await?;
         Ok(())
     }
-    async fn heating(&self) -> Result<(), DataCenterError> {
+    async fn heating(&self) -> Result<(), StrategyError> {
         self.set_enable(true).await?;
         self.set_mode(TmsMode::Heating).await?;
         self.set_outlet_heating_temp(15.0).await?;
@@ -193,13 +198,13 @@ impl Tms {
         self.push(SysTmsMode::Heating).await?;
         Ok(())
     }
-    async fn standby(&self) -> Result<(), DataCenterError> {
+    async fn standby(&self) -> Result<(), StrategyError> {
         self.set_enable(false).await?;
         tracing::info!("[热管理] -> 待机");
         self.push(SysTmsMode::Standby).await?;
         Ok(())
     }
-    async fn push(&self, mode: SysTmsMode) -> Result<(), DataCenterError> {
+    async fn push(&self, mode: SysTmsMode) -> Result<(), StrategyError> {
         let mut point = self.point.read().clone();
         point.value = Val::U8(mode as u8);
         data_center().ingest("emu", vec![point]);

@@ -1,7 +1,7 @@
 use collector_core::{
-    center::{DataCenterError, data_center},
+    center::DataCenterError,
     core::point::{DownDataPoint, Val},
-    down,
+    field::{FieldError, field_registry},
 };
 
 use crate::{DataDriven, emu::EMU_POWER, strategy::StrategyError};
@@ -10,6 +10,8 @@ use crate::{DataDriven, emu::EMU_POWER, strategy::StrategyError};
 pub enum CommandError {
     #[error("{0}")]
     CenterError(#[from] DataCenterError),
+    #[error("{0}")]
+    FieldError(#[from] FieldError),
     #[error("{0}")]
     New(String),
 }
@@ -28,10 +30,9 @@ impl EmuPower {
 
 impl EmuPower {
     async fn grid_on_start(&self) -> Result<(), CommandError> {
-        let center = data_center();
         // bcu 启动
-        center
-            .dispatch("bcu", vec![down!(id: 3, Val::U8(0x1))])
+        field_registry()
+            .dispatch("bcu_power_on", Val::U8(1))
             .await?;
         //等待PCS上电，建立通信
         let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
@@ -39,7 +40,7 @@ impl EmuPower {
         let mut tries = 0;
         loop {
             ticker.tick().await;
-            if let Some(comm) = center.read("pcs", 0xFFFF)
+            if let Some(comm) = field_registry().read("pcs_dev_comm")?
                 && comm.value == Val::U8(0)
             {
                 break;
@@ -51,25 +52,20 @@ impl EmuPower {
             }
         }
         // 1. 设置远程
-        center
-            .dispatch("pcs", vec![down!(id: 3006, Val::U8(1))])
-            .await?;
+        field_registry().dispatch("pcs_remote", Val::U8(1)).await?;
         // 2. 清除故障
-        center
-            .dispatch("pcs", vec![down!(id: 3000, Val::U8(1))])
+        field_registry()
+            .dispatch("pcs_clear_fault", Val::U8(1))
             .await?;
         // 3. 开机指令
-        center
-            .dispatch("pcs", vec![down!(id: 3001, Val::U8(1))])
-            .await?;
+        field_registry().dispatch("pcs_start", Val::U8(1)).await?;
         tracing::info!("[系统并网上电] 成功");
         Ok(())
     }
     async fn grid_off_start(&self) -> Result<(), CommandError> {
-        let center = data_center();
         // bcu 启动
-        center
-            .dispatch("bcu", vec![down!(id: 3, Val::U8(0x1))])
+        field_registry()
+            .dispatch("bcu_power_on", Val::U8(1))
             .await?;
         //等待PCS上电，建立通信
         let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
@@ -77,7 +73,7 @@ impl EmuPower {
         let mut tries = 0;
         loop {
             ticker.tick().await;
-            if let Some(comm) = center.read("pcs", 0xFFFF)
+            if let Some(comm) = field_registry().read("pcs_dev_comm")?
                 && comm.value == Val::U8(0)
             {
                 break;
@@ -93,18 +89,14 @@ impl EmuPower {
         // 3. 设置为VF离网模式
         // 4. 设置离网输出给定电压
         // 5. 开机指令
-        center
-            .dispatch(
-                "pcs",
-                vec![
-                    down!(id: 3006, Val::U8(1)),
-                    down!(id: 3000, Val::U8(1)),
-                    down!(id: 2005, Val::U8(1)),
-                    down!(id: 2006, Val::F64(400.0)),
-                    down!(id: 3001, Val::F64(400.0)),
-                ],
-            )
-            .await?;
+        // 原先是一次批量下发，现在按字段逐个下发，顺序不变；任一步失败即中止
+        let reg = field_registry();
+        reg.dispatch("pcs_remote", Val::U8(1)).await?;
+        reg.dispatch("pcs_clear_fault", Val::U8(1)).await?;
+        reg.dispatch("pcs_vf_mode", Val::U8(1)).await?;
+        reg.dispatch("pcs_vf_voltage", Val::F64(400.0)).await?;
+        // 沿用原值 F64(400.0)，疑似笔误，见说明
+        reg.dispatch("pcs_start", Val::F64(400.0)).await?;
         tracing::info!("[系统黑启动] 成功");
         Ok(())
     }

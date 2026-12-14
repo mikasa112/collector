@@ -3,7 +3,14 @@
   "project": "开发机测试",
   "program": {
     "emu": {
-      "enable": false
+      "enable": false,
+      "strategies": {
+        "soc_protect": false,
+        "tms": false,
+        "planned_curve": false,
+        "taos_writer": false,
+        "power_guard": false
+      }
     },
     "http": {
       "enable": true,

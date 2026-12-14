@@ -23,7 +23,22 @@ EMU功能点位，点在DataCenter中流转
 
 点位ID/KEY常量定义：`collector-engine/src/emu/mod.rs`
 
-EMU 启动（`collector-engine/src/emu/core.rs`，`Emu::new`）时注册的策略：EMU运行时策略(1s)、故障诊断(3s)、热管理(60s)、计划曲线(60s)、TDengine落库、功率保护(1s)；命令：EMU上电方式。
+EMU 启动（`collector-engine/src/emu/core.rs`，`Emu::new`）时注册的策略：
+
+- **始终启用**：EMU运行时策略(1s)、故障诊断(3s)；命令：EMU上电方式。
+- **按项目配置启用**（`config.json` → `program.emu.strategies`，启动时读取，不支持运行中切换，**默认全部关闭**）：
+
+| 开关 | 策略 | 关闭时的影响 |
+|---|---|---|
+| `soc_protect` | SOC 保护：充放电许可 + 禁充禁放钳位（`EmuPolicy`） | 许可点位(2)恒为“正常”；不判断 SOC 越限、不钳位、不主动下发 0；`/v1/emu/soc_protect` 接口返回错误。**电池仅剩 BMS 自身保护** |
+| `tms` | 热管理(60s) | 不执行热管理 |
+| `planned_curve` | 计划曲线(60s) | 不按计划曲线下发 |
+| `taos_writer` | TDengine落库 | 不落库，且**不初始化 TDengine 连接** |
+| `power_guard` | 功率保护(1s)：防逆流、需量保护 | 不注册两条限制策略和周期复评；点位11~16无人处理；字段 `grid_active_power`、`pcs_actual_power` 不注册；`/v1/emu/power_guard` 接口返回错误 |
+
+```json
+"emu": { "enable": true, "strategies": { "soc_protect": true, "tms": true, "planned_curve": true, "taos_writer": false, "power_guard": true } }
+```
 
 EMU 读写外部设备点位不再硬编码设备/点位ID，而是通过 `field_registry()` 的**逻辑字段**（`mod.rs` 中 `FIELDS`，可在字段绑定页/覆盖表中改绑，`reload` 后即时生效）：
 
@@ -37,6 +52,14 @@ EMU 读写外部设备点位不再硬编码设备/点位ID，而是通过 `field
 | pcs_active_power | PCS有功功率设定（正充负放） | 读写 | pcs/2003 |
 | grid_active_power | 关口表有功功率（取电正、反送负） | 读 | grid_meter/9999（**占位**，上线前须改绑真实点位） |
 | pcs_actual_power | PCS总输出有功功率（点位口径负充正放） | 读 | pcs/11 |
+| bcu_dev_comm / pcs_dev_comm | BCU / PCS 设备通信状态（0 正常） | 读 | bcu/0xFFFF、pcs/0xFFFF |
+| bcu_power_on | BCU 上电 | 写 | bcu/3 |
+| pcs_remote / pcs_clear_fault / pcs_start | PCS 远程、清故障、开机 | 写 | pcs/3006、3000、3001 |
+| pcs_vf_mode / pcs_vf_voltage | PCS VF 离网模式、离网输出电压 | 写 | pcs/2005、2006 |
+| bcu_temp_max / min / avg | 电池最高、最低、平均温度（仅 `tms` 开启时注册） | 读 | bcu/19、23、27 |
+| tms_enable / tms_mode / tms_cooling_outlet_temp / tms_heating_outlet_temp | 热管理机组启停、模式、制冷与制热出水温度（仅 `tms` 开启时注册） | 写 | tms/2000、2001、2002、2004 |
+
+仍然硬编码设备与点位 ID 的：`FaultDiagnosis`（pcs/156~165、bcu/100~121、tms/20~23 的告警点）和 `TaosWriter`（整表列映射），它们按点位区间批量读取，不适合逐个字段绑定。
 
 ---
 
