@@ -1,0 +1,732 @@
+﻿协议表,北向地址,协议名称,处理,设备,点号,键,来源文件,来源表,来源点名,协议单位,来源单位,核对说明
+遥测,100,EMU充放电状态,已映射,emu,1,operation_mode,collector-engine/src/emu/mod.rs,内置点位,EMU充放电状态,,,"枚举：0：静置
+1：充电中
+2：放电中"
+遥测,101,EMU充放电许可,已映射,emu,2,permission,collector-engine/src/emu/mod.rs,内置点位,EMU充放电许可,,,"枚举：0：正常
+1：禁充
+2：禁放
+3：禁充禁放"
+遥测,102,EMU总告警/故障状态,已映射,emu,3,health_status,collector-engine/src/emu/mod.rs,内置点位,EMU总告警/故障状态,,,"枚举：0：正常
+1：告警
+2：故障"
+遥测,200,PCS端口 A 相电压,已映射,pcs,1,pcsPortAPhVolt,./config/pcs/PCS_英博_125.xlsx,遥测,PCS端口 A 相电压,V,V,
+遥测,201,PCS端口 B 相电压,已映射,pcs,2,pcsPortBPhVolt,./config/pcs/PCS_英博_125.xlsx,遥测,PCS端口 B 相电压,V,V,
+遥测,202,PCS端口 C 相电压,已映射,pcs,3,pcsPortCPhVolt,./config/pcs/PCS_英博_125.xlsx,遥测,PCS端口 C 相电压,V,V,
+遥测,203,PCS 输出 A 相电流,已映射,pcs,4,pcsPortAPhCurr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输出 A 相电流,A,A,
+遥测,204,PCS 输出 B 相电流,已映射,pcs,5,pcsOutputBPhCurr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输出 B 相电流,A,A,
+遥测,205,PCS 输出 C 相电流,已映射,pcs,6,pcsOutputCPhCurr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输出 C 相电流,A,A,
+遥测,206,电网频率,已映射,pcs,7,pcsGridFrequency,./config/pcs/PCS_英博_125.xlsx,遥测,电网频率,Hz,Hz,
+遥测,207,PCS A 相输出有功功率,已映射,pcs,8,pcsAPhOutActivePwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS A 相输出有功功率,kW,kW,
+遥测,208,PCS B 相输出有功功率,已映射,pcs,9,pcsBPhOutActivePwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS B 相输出有功功率,kW,kW,
+遥测,209,PCS C 相输出有功功率,已映射,pcs,10,pcsCPhOutActivePwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS C 相输出有功功率,kW,kW,
+遥测,210,PCS 总输出有功功率,已映射,pcs,11,pcsActivePowerOut,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 总输出有功功率,kW,kW,
+遥测,211,PCS A 相输出无功功率,已映射,pcs,12,pcsAPhOutReactivePwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS A 相输出无功功率,kVar,kVar,
+遥测,212,PCS B 相输出无功功率,已映射,pcs,13,pcsBPhOutReactivePwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS B 相输出无功功率,kVar,kVar,
+遥测,213,PCS C 相输出无功功率,已映射,pcs,14,pcsCPhOutReactivePwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS C 相输出无功功率,kVar,kVar,
+遥测,214,PCS 总输出无功功率,已映射,pcs,15,pcsReactivePowerOut,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 总输出无功功率,kVar,kVar,
+遥测,215,PCS A 相输出视在功率,已映射,pcs,16,pcsAPhOutApparentPwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS A 相输出视在功率,kVA,kVA,
+遥测,216,PCS B 相输出视在功率,已映射,pcs,17,pcsBPhOutApparentPwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS B 相输出视在功率,kVA,kVA,
+遥测,217,PCS C 相输出视在功率,已映射,pcs,18,pcsCPhOutApparentPwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS C 相输出视在功率,kVA,kVA,
+遥测,218,PCS 总输出视在功率,已映射,pcs,19,pcsTotalOutApparentPwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 总输出视在功率,kVA,kVA,
+遥测,219,PCS 输出 A 相功率因数,已映射,pcs,20,pcsOutAPhPowerFactor,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输出 A 相功率因数,,,
+遥测,220,PCS 输出 B 相功率因数,已映射,pcs,21,pcsOutBPhPowerFactor,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输出 B 相功率因数,,,
+遥测,221,PCS 输出 C 相功率因数,已映射,pcs,22,pcsOutCPhPowerFactor,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输出 C 相功率因数,,,
+遥测,222,PCS 输出总功率因数,已映射,pcs,23,pcsOutTotalPowerFactor,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输出总功率因数,,,
+遥测,223,PCS 输入功率,已映射,pcs,24,pcsInputPwr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输入功率,kW,kW,
+遥测,224,PCS 输入电压,已映射,pcs,25,pcsInputVolt,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输入电压,V,V,
+遥测,225,PCS 输入电流,已映射,pcs,26,pcsInputCurr,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 输入电流,A,A,
+遥测,226,PCS 交流累计充电电量,已映射,pcs,30,pcsAcChargeEnergyTotal,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 交流累计充电电量,kWh,kWh,协议说明：大端
+遥测,228,PCS 交流累计放电电量,已映射,pcs,31,pcsAcDischargeEnergyTotal,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 交流累计放电电量,kWh,kWh,协议说明：大端
+遥测,230,PCS 直流累计充电电量,已映射,pcs,32,pcsDcChargeEnergyTotal,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 直流累计充电电量,kWh,kWh,协议说明：大端
+遥测,232,PCS 直流累计放电电量,已映射,pcs,33,pcsDcDischargeEnergyTotal,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 直流累计放电电量,kWh,kWh,协议说明：大端
+遥测,300,运行状态,已映射,bcu,5,operatingSt,./config/bms/BCU_永泰.xlsx,信号,运行状态,,,"枚举：0 正常
+1 禁充
+2 禁放
+3 待机
+4 停机"
+遥测,301,单体累加和总压,已映射,bcu,6,cellAccumAndTotalPressure,./config/bms/BCU_永泰.xlsx,信号,单体累加和总压,V,V,
+遥测,302,采集总压与累加总压差,已映射,bcu,7,collectTotalPressureAndAccumDiff,./config/bms/BCU_永泰.xlsx,信号,采集总压与累加总压差,V,V,
+遥测,303,预充总压,已映射,bcu,8,preChargeTotalPressure,./config/bms/BCU_永泰.xlsx,信号,预充总压,V,V,
+遥测,304,单体最高电压,已映射,bcu,9,maxVPerUnit,./config/bms/BCU_永泰.xlsx,信号,单体最高电压,V,V,
+遥测,305,单体最高电压编号,已映射,bcu,10,maxVCodeOfCell,./config/bms/BCU_永泰.xlsx,信号,单体最高电压编号,,,
+遥测,306,最高单体所在从控号,已映射,bcu,11,highestUnitCtlNo,./config/bms/BCU_永泰.xlsx,信号,最高单体所在从控号,,,
+遥测,307,最高单体在从控中的单体编号,已映射,bcu,12,highestCellNoInCtlSys,./config/bms/BCU_永泰.xlsx,信号,最高单体在从控中的单体编号,,,
+遥测,308,单体最低电压,已映射,bcu,13,minVPerUnit,./config/bms/BCU_永泰.xlsx,信号,单体最低电压,V,V,
+遥测,309,单体最低电压编号,已映射,bcu,14,minVCodeOfCell,./config/bms/BCU_永泰.xlsx,信号,单体最低电压编号,,,
+遥测,310,最低单体所在从控编号,已映射,bcu,15,lowestUnitCtlNo,./config/bms/BCU_永泰.xlsx,信号,最低单体所在从控编号,,,
+遥测,311,最低单体在从控中的单体编号,已映射,bcu,16,lowestCellNoInCtlSys,./config/bms/BCU_永泰.xlsx,信号,最低单体在从控中的单体编号,,,
+遥测,312,最高最低单体压差,已映射,bcu,17,maxAndMinCellPressureDiff,./config/bms/BCU_永泰.xlsx,信号,最高最低单体压差,V,V,
+遥测,313,单体平均电压,已映射,bcu,18,avgVPerUnit,./config/bms/BCU_永泰.xlsx,信号,单体平均电压,V,V,
+遥测,314,电池最高温度,已映射,bcu,19,maxTOfBattery,./config/bms/BCU_永泰.xlsx,信号,电池最高温度,℃,℃,
+遥测,315,电池最高温度编号,已映射,bcu,20,maxTCodeOfBattery,./config/bms/BCU_永泰.xlsx,信号,电池最高温度编号,,,
+遥测,316,最高温度所在从控编号,已映射,bcu,21,highestTCtlNo,./config/bms/BCU_永泰.xlsx,信号,最高温度所在从控编号,,,
+遥测,317,最高温度在从控中的温度编号,已映射,bcu,22,highestTNoInCtlSys,./config/bms/BCU_永泰.xlsx,信号,最高温度在从控中的温度编号,,,
+遥测,318,电池最低温度,已映射,bcu,23,minTOfBattery,./config/bms/BCU_永泰.xlsx,信号,电池最低温度,℃,℃,
+遥测,319,电池最低温度编号,已映射,bcu,24,batteryMinTCode,./config/bms/BCU_永泰.xlsx,信号,电池最低温度编号,,,
+遥测,320,最低温度所在从控编号,已映射,bcu,25,lowestTCtlNo,./config/bms/BCU_永泰.xlsx,信号,最低温度所在从控编号,,,
+遥测,321,最低温度在从控中的温度编号,已映射,bcu,26,lowestTNoInCtlSys,./config/bms/BCU_永泰.xlsx,信号,最低温度在从控中的温度编号,,,
+遥测,322,平均温度,已映射,bcu,27,avgT,./config/bms/BCU_永泰.xlsx,信号,平均温度,℃,℃,
+遥测,323,最大极柱温度,已映射,bcu,28,maxPoleT,./config/bms/BCU_永泰.xlsx,信号,最大极柱温度,℃,℃,
+遥测,324,最大极柱温度编号,已映射,bcu,29,maxPoleTNo,./config/bms/BCU_永泰.xlsx,信号,最大极柱温度编号,,,
+遥测,325,最大可接受充电电流,已映射,bcu,30,maxAcceptableChgI,./config/bms/BCU_永泰.xlsx,信号,最大可接受充电电流,A,A,
+遥测,326,最大可接受放电电流,已映射,bcu,31,maxAcceptableDischgI,./config/bms/BCU_永泰.xlsx,信号,最大可接受放电电流,A,A,
+遥测,327,显示SOC,已映射,bcu,32,displaySoc,./config/bms/BCU_永泰.xlsx,信号,显示SOC,%,%,
+遥测,328,SOH,已映射,bcu,33,soh,./config/bms/BCU_永泰.xlsx,信号,SOH,%,%,
+遥测,329,充放电状态,已映射,bcu,34,stateOfChargeAndDischarge,./config/bms/BCU_永泰.xlsx,信号,充放电状态,,,"枚举：0 静置
+1 放电
+2 充电"
+遥测,330,充满放空标志,已映射,bcu,35,fullOfEmptySigns,./config/bms/BCU_永泰.xlsx,信号,充满放空标志,,,"枚举：0 充满
+2 放空"
+遥测,331,可充电量,已映射,bcu,36,rechargeableCap,./config/bms/BCU_永泰.xlsx,信号,可充电量,kWh,kWh,
+遥测,332,可放电量,已映射,bcu,37,dischargeCap,./config/bms/BCU_永泰.xlsx,信号,可放电量,kWh,kWh,
+遥测,333,最近一次充电量,已映射,bcu,38,lastChargeAmount,./config/bms/BCU_永泰.xlsx,信号,最近一次充电量,kWh,kWh,
+遥测,334,最近一次放电量,已映射,bcu,39,latestDischargeAmount,./config/bms/BCU_永泰.xlsx,信号,最近一次放电量,kWh,kWh,
+遥测,335,累计充电电量高 16 位,已映射,bcu,40,accumChgCapHigh16,./config/bms/BCU_永泰.xlsx,信号,累计充电电量高 16 位,kWh,kWh,
+遥测,336,累计充电电量低 16 位,已映射,bcu,41,accumChgPwrLow16,./config/bms/BCU_永泰.xlsx,信号,累计充电电量低 16 位,kWh,kWh,
+遥测,337,累计放电电量高 16 位,已映射,bcu,42,accumDischgCapHigh16,./config/bms/BCU_永泰.xlsx,信号,累计放电电量高 16 位,kWh,kWh,
+遥测,338,累计放电电量低 16 位,已映射,bcu,43,accumDischgPwrLow16,./config/bms/BCU_永泰.xlsx,信号,累计放电电量低 16 位,kWh,kWh,
+遥测,339,电池总电压,已映射,bcu,44,totalBatteryV,./config/bms/BCU_永泰.xlsx,信号,电池总电压,V,V,
+遥测,340,负载电压,已映射,bcu,45,loadV,./config/bms/BCU_永泰.xlsx,信号,负载电压,V,V,
+遥测,341,总电流,已映射,bcu,46,totalI,./config/bms/BCU_永泰.xlsx,信号,总电流,A,A,
+遥测,342,绝缘阻值,已映射,bcu,47,insulationR,./config/bms/BCU_永泰.xlsx,信号,绝缘阻值,kΩ,kΩ,
+遥测,343,正端绝缘阻值,已映射,bcu,48,posEndInsulationR,./config/bms/BCU_永泰.xlsx,信号,正端绝缘阻值,kΩ,kΩ,
+遥测,344,负端绝缘阻值,已映射,bcu,49,negTerminalInsulationR,./config/bms/BCU_永泰.xlsx,信号,负端绝缘阻值,kΩ,kΩ,
+遥测,345,高压箱温度 1,已映射,bcu,50,highPressureBoxT1,./config/bms/BCU_永泰.xlsx,信号,高压箱温度 1,°C,°C,
+遥测,346,高压箱温度 2,已映射,bcu,51,highPressureBoxT2,./config/bms/BCU_永泰.xlsx,信号,高压箱温度 2,°C,°C,
+遥测,347,高压箱温度 3,已映射,bcu,52,highPressureBoxT3,./config/bms/BCU_永泰.xlsx,信号,高压箱温度 3,°C,°C,
+遥测,348,高压箱温度 4,已映射,bcu,53,highPressureBoxT4,./config/bms/BCU_永泰.xlsx,信号,高压箱温度 4,°C,°C,
+遥测,500,环境温度,已映射,tms,1,ambientT,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,环境温度,℃,℃,
+遥测,501,回液温度,已映射,tms,2,returnLiquidT,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,回液温度,℃,℃,
+遥测,502,供液温度,已映射,tms,3,liquidSupplyT,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,供液温度,℃,℃,
+遥测,503,回液压力,已映射,tms,4,returnFluidPressure,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,回液压力,kPa,kPa,
+遥测,504,供液压力,已映射,tms,5,liquidSupplyPressure,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,供液压力,kPa,kPa,
+遥测,505,系统1风机挡位,已映射,tms,6,sys1FanGear,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统1风机挡位,,,
+遥测,506,系统1第一组风机转速,已映射,tms,7,sys1FirstGroupFanSpeed,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统1第一组风机转速,%/rps,%/rps,
+遥测,507,系统1第二组风机转速,已映射,tms,8,sys1SecondGroupFanSpeed,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统1第二组风机转速,%/rps,%/rps,
+遥测,508,系统1第三组风机转速/系统1风机电流,已映射,tms,9,sys1ThirdGroupFanSpeedSys1FanCurr,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统1第三组风机转速/系统1风机电流,%或A,%或A,
+遥测,509,系统1压缩机状态,已映射,tms,10,sys1CompressorStat,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统1压缩机状态,,,"枚举：0 关机
+1 启动运行（平台1）
+2 启动运行（平台2）
+3 启动运行（平台3）
+4 启动运行（平台4）
+5 升频
+6 降频
+7 正常运行（非启动阶段）"
+遥测,510,系统1压缩机目标频率,已映射,tms,11,sys1CompressorTargetFreq,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统1压缩机目标频率,Hz,Hz,
+遥测,511,系统1压缩机运行频率,已映射,tms,12,sys1CompressorOperatingFreq,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统1压缩机运行频率,Hz,Hz,
+遥测,512,系统1电子膨胀阀开度,已映射,tms,13,sys1ElectronicExpansionValveOpening,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统1电子膨胀阀开度,,,
+遥测,513,系统2压缩机状态,已映射,tms,14,sys2CompressorStat,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统2压缩机状态,,,"枚举：0 关机
+1 启动运行（平台1）
+2 启动运行（平台2）
+3 启动运行（平台3）
+4 启动运行（平台4）
+5 升频
+6 降频
+7 正常运行（非启动阶段）"
+遥测,514,系统2压缩机目标频率,已映射,tms,15,targetFreqOfSys2Compressor,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统2压缩机目标频率,Hz,Hz,
+遥测,515,系统2压缩机运行频率,已映射,tms,16,sys2CompressorOperatingFreq,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统2压缩机运行频率,Hz,Hz,
+遥测,516,系统2电子膨胀阀开度,已映射,tms,17,sys2ElectronicExpansionValveOpening,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统2电子膨胀阀开度,,,
+遥测,517,机组运行模式,已映射,tms,18,unitOperationMode,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,机组运行模式,,,"枚举：0 待机
+1 制冷
+2 制热
+3 自循环"
+遥测,518,水泵目标转速,已映射,tms,19,targetSpeedOfWaterPump,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,水泵目标转速,%,%,
+遥测,524,系统2风机挡位,已映射,tms,25,sys2FanGear,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统2风机挡位,,,
+遥测,525,系统2第一组风机转速,已映射,tms,26,sys2FirstGroupFanSpeed,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统2第一组风机转速,%/rps,%/rps,
+遥测,526,系统2第二组风机转速,已映射,tms,27,sys2SecondGroupFanSpeed,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统2第二组风机转速,%/rps,%/rps,
+遥测,527,系统2第三组风机转速/系统2风机电流,已映射,tms,28,sys2ThirdGroupFanSpeedSys2FanCurr,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,系统2第三组风机转速/系统2风机电流,%或A,%或A,
+遥测,600,除湿机状态,已映射,dehum,1,state,./config/辅控/除湿机.xlsx,遥测,状态,,,用户确认：保留U32状态/故障，地址按600/602/604/605排列
+遥测,602,除湿机故障,已映射,dehum,2,fault,./config/辅控/除湿机.xlsx,遥测,故障,,,用户确认：保留U32状态/故障，地址按600/602/604/605排列
+遥测,604,除湿机温度,已映射,dehum,3,temperature,./config/辅控/除湿机.xlsx,遥测,温度,,°C,用户确认：保留U32状态/故障，地址按600/602/604/605排列；协议类型U16，源点类型I16；保留协议类型，负温度解释需确认
+遥测,605,除湿机湿度,已映射,dehum,4,humidity,./config/辅控/除湿机.xlsx,遥测,湿度,,%RH,用户确认：保留U32状态/故障，地址按600/602/604/605排列
+遥测,630,消防系统状态/VOC状态,已映射,fire,1,systemStatusVocStatus,./config/辅控/消防温感烟感.xlsx,遥测,系统状态/VOC状态,,,协议系数留空，按源点无缩放填1
+遥测,631,消防当前温度,已映射,fire,2,currentTemperature,./config/辅控/消防温感烟感.xlsx,遥测,当前温度,,,协议系数留空，按源点无缩放填1
+遥测,632,消防CO浓度,已映射,fire,3,coConcentration,./config/辅控/消防温感烟感.xlsx,遥测,CO浓度,,,协议系数留空，按源点无缩放填1
+遥测,633,消防烟雾报警状态,已映射,fire,4,smokeAlarmStatus,./config/辅控/消防温感烟感.xlsx,遥测,烟雾报警状态,,,协议系数留空，按源点无缩放填1
+遥调,1000,一体柜上电,已映射,emu,7,emu_power,collector-engine/src/emu/mod.rs,内置点位,一体柜上电,,,"枚举：1：并网启机
+2：黑启动；协议说明：并网启动流程：BCU上高压 → 等待PCS通信 → 设置PCS远程 → 清除故障 → 开机
+黑启动：BCU上高压 → 等待PCS通信 → 设置远程/清除故障/VF离网模式/离网输出给定电压400V→开机"
+遥调,1001,EMU 运行模式,已映射,emu,8,run_mode,collector-engine/src/emu/mod.rs,内置点位,EMU 运行模式,,,"枚举：0：计划自动
+1：总功率；协议说明：计划自动：按照计划曲线时间段运行在削峰填谷模式
+总功率：北向EMS远方进行功率控制"
+遥调,1002,EMU 远程/就地,已映射,emu,9,control_source,collector-engine/src/emu/mod.rs,内置点位,EMU 远程/就地,,,"枚举：0：本地
+1：远程；协议说明：本地模式时，拒绝北向EMS远方控制;
+远程模式时，接受北向EMS远方控制"
+遥调,1003,防逆流使能,已映射,emu,11,anti_backflow_enable,collector-engine/src/emu/mod.rs,内置点位,防逆流使能,,,"枚举：0：关闭
+1：开启"
+遥调,1004,防逆流阈值,已映射,emu,12,anti_backflow_threshold,collector-engine/src/emu/mod.rs,内置点位,防逆流阈值,kW,kW,
+遥调,1005,防逆流回差,已映射,emu,13,anti_backflow_hysteresis,collector-engine/src/emu/mod.rs,内置点位,防逆流回差,kW,kW,
+遥调,1006,需量保护使能,已映射,emu,14,demand_guard_enable,collector-engine/src/emu/mod.rs,内置点位,需量保护使能,,,"枚举：0：关闭
+1：开启"
+遥调,1007,需量限制,已映射,emu,15,demand_limit,collector-engine/src/emu/mod.rs,内置点位,需量限制,kW,kW,
+遥调,1008,需量保护功率回差,已映射,emu,16,demand_hysteresis,collector-engine/src/emu/mod.rs,内置点位,需量保护功率回差,kW,kW,
+遥调,1009,计划曲线使能,已映射,emu,6,planned_curve,collector-engine/src/emu/mod.rs,内置点位,计划曲线使能,,,"枚举：0：关闭
+1：开启"
+遥调,1010,充电SOC限制,已映射,emu,4,charge_soc_limit,collector-engine/src/emu/mod.rs,内置点位,充电SOC限制,%,%,协议说明：充电上限，达到时禁止充电
+遥调,1011,放电SOC限制,已映射,emu,5,discharge_soc_limit,collector-engine/src/emu/mod.rs,内置点位,放电SOC限制,%,%,协议说明：放电上限，达到时禁止放电
+遥调,1100,PCS 运行模式选择,已映射,pcs,2000,operationModeSelection,./config/pcs/PCS_英博_125.xlsx,遥调,运行模式选择,,,"枚举：0：无
+1：恒流充电
+2：恒压充电
+3：恒功率充电
+4：直流恒压模式"
+遥调,1101,PCS 恒压充电电压设定值,已映射,pcs,2001,constVoltChargingVoltSetVal,./config/pcs/PCS_英博_125.xlsx,遥调,恒压充电电压设定值,V,V,
+遥调,1102,PCS 恒流充电电流设定值,已映射,pcs,2002,constCurrChargingCurrSetVal,./config/pcs/PCS_英博_125.xlsx,遥调,恒流充电电流设定值,A,A,
+遥调,1103,PCS 恒功率有功功率期望,已映射,pcs,2003,constPwrActivePwrExp3P3W,./config/pcs/PCS_英博_125.xlsx,遥调,恒功率有功功率期望（三相三线制）,kW,kW,
+遥调,1104,PCS 恒功率无功功率期望,已映射,pcs,2004,constPwrReactivePwrExp3P3W,./config/pcs/PCS_英博_125.xlsx,遥调,恒功率无功功率期望（三相三线制）,kVar,kVar,
+遥调,1105,PCS 并离网设置,已映射,pcs,2005,offGridSetting,./config/pcs/PCS_英博_125.xlsx,遥调,并离网设置,,,"枚举：0：并网模式
+1：VF离网模式
+2：VSG模式"
+遥调,1106,PCS 离网输出电压给定,已映射,pcs,2006,offGridOutputVoltSet3P3W,./config/pcs/PCS_英博_125.xlsx,遥调,离网输出电压给定（三相三线制）,V,V,
+遥调,1107,PCS 离网输出频率给定,已映射,pcs,2007,offGridOutputFreqRef,./config/pcs/PCS_英博_125.xlsx,遥调,离网输出频率给定,Hz,Hz,
+遥调,1108,保留,保留，不配置下发映射,,,,,,,,,协议保留地址，不映射到真实控制点
+遥调,1109,分相控制 B 相有功功率（三相四线制）,已映射,pcs,2009,phaseSepCtrlOfBPhActivePwr3P4W,./config/pcs/PCS_英博_125.xlsx,遥调,分相控制 B 相有功功率（三相四线制）,kW,kW,
+遥调,1110,分相控制 C 相有功功率（三相四线制）,已映射,pcs,2010,phaseSepCtrlOfCPhActivePwr3P4W,./config/pcs/PCS_英博_125.xlsx,遥调,分相控制 C 相有功功率（三相四线制）,kW,kW,
+遥调,1111,分相控制 A 相无功功率（三相四线制）,已映射,pcs,2011,phaseSepCtrlOfAPhReactivePwr3P4W,./config/pcs/PCS_英博_125.xlsx,遥调,分相控制 A 相无功功率（三相四线制）,kVar,kVar,
+遥调,1112,分相控制 B 相无功功率（三相四线制）,已映射,pcs,2012,phaseSepCtrlOfBPhReactivePwr3P4W,./config/pcs/PCS_英博_125.xlsx,遥调,分相控制 B 相无功功率（三相四线制）,kVar,kVar,
+遥调,1113,分相控制 C 相无功功率（三相四线制）,已映射,pcs,2013,phaseSepCtrlOfCPhReactivePwr3P4W,./config/pcs/PCS_英博_125.xlsx,遥调,分相控制 C 相无功功率（三相四线制）,kVar,kVar,
+遥调,1114,离网输出电压分相给定 A（三相四线制）,已映射,pcs,2014,offGridOutputVoltPhaseSepRefA3P4W,./config/pcs/PCS_英博_125.xlsx,遥调,离网输出电压分相给定 A（三相四线制）,V,V,
+遥调,1115,离网输出电压分相给定 B（三相四线制）,已映射,pcs,2015,offGridOutputVoltPhaseSepRefB3P4W,./config/pcs/PCS_英博_125.xlsx,遥调,离网输出电压分相给定 B（三相四线制）,V,V,
+遥调,1116,离网输出电压分相给定 C（三相四线制）,已映射,pcs,2016,offGridOutputVoltPhaseSepRefC3P4W,./config/pcs/PCS_英博_125.xlsx,遥调,离网输出电压分相给定 C（三相四线制）,V,V,
+遥调,1117,保留,保留，不配置下发映射,,,,,,,,,协议保留地址，不映射到真实控制点
+遥调,1118,一次调频频率死区,已映射,pcs,2018,freqDeadZoneOfPrimaryFreqMod,./config/pcs/PCS_英博_125.xlsx,遥调,一次调频频率死区,Hz,Hz,
+遥调,1119,一次调频 K 值,已映射,pcs,2019,primaryFreqModKValue,./config/pcs/PCS_英博_125.xlsx,遥调,一次调频 K 值,,,
+遥调,1120,VSG 频率下垂系数,已映射,pcs,2020,vsgFreqDroopCoeff,./config/pcs/PCS_英博_125.xlsx,遥调,VSG 频率下垂系数,,,
+遥调,1121,保留,保留，不配置下发映射,,,,,,,,,协议保留地址，不映射到真实控制点
+遥调,1122,（STS）并离网开关运行模式,已映射,pcs,2022,stsOffGridSwitchOperationMode,./config/pcs/PCS_英博_125.xlsx,遥调,（STS）并离网开关运行模式,,,
+遥调,1123,有功功率控制方式,已映射,pcs,2023,activePwrCtrlMethod,./config/pcs/PCS_英博_125.xlsx,遥调,有功功率控制方式,,,
+遥调,1124,电池允许充电电压,已映射,pcs,2024,allowableChargingVoltForBattery,./config/pcs/PCS_英博_125.xlsx,遥调,电池允许充电电压,V,V,
+遥调,1125,电池允许放电电压,已映射,pcs,2025,allowableDischargeVoltOfBattery,./config/pcs/PCS_英博_125.xlsx,遥调,电池允许放电电压,V,V,
+遥调,1126,电池允许充电电流,已映射,pcs,2026,theBatteryAllowsChargingCurr,./config/pcs/PCS_英博_125.xlsx,遥调,电池允许充电电流,A,A,
+遥调,1127,电池允许放电电流,已映射,pcs,2027,allowableDischargeCurrOfBattery,./config/pcs/PCS_英博_125.xlsx,遥调,电池允许放电电流,A,A,
+遥调,1128,对时-秒,已映射,pcs,2028,timingSec,./config/pcs/PCS_英博_125.xlsx,遥调,对时-秒,,,
+遥调,1129,对时-分,已映射,pcs,2029,timeMin,./config/pcs/PCS_英博_125.xlsx,遥调,对时-分,,,
+遥调,1130,对时-时,已映射,pcs,2030,timeSync,./config/pcs/PCS_英博_125.xlsx,遥调,对时-时,,,
+遥调,1131,对时-日,已映射,pcs,2031,timeDay,./config/pcs/PCS_英博_125.xlsx,遥调,对时-日,,,
+遥调,1132,对时-月,已映射,pcs,2032,timeMonth,./config/pcs/PCS_英博_125.xlsx,遥调,对时-月,,,
+遥调,1133,对时-年,已映射,pcs,2033,timeYear,./config/pcs/PCS_英博_125.xlsx,遥调,对时-年,,,
+遥调,1134,无功功率模式,已映射,pcs,2034,reactivePwrMode,./config/pcs/PCS_英博_125.xlsx,遥调,无功功率模式,,,
+遥调,1135,功率因素设置,已映射,pcs,2035,powerFactorSetting,./config/pcs/PCS_英博_125.xlsx,遥调,功率因素设置,,,
+遥调,1136,保留,保留，不配置下发映射,,,,,,,,,协议保留地址，不映射到真实控制点
+遥调,1137,保留,保留，不配置下发映射,,,,,,,,,协议保留地址，不映射到真实控制点
+遥调,1138,保留,保留，不配置下发映射,,,,,,,,,协议保留地址，不映射到真实控制点
+遥调,1139,绝缘检测使能,已映射,pcs,2039,insulationDetectEnable,./config/pcs/PCS_英博_125.xlsx,遥调,绝缘检测使能,,,
+遥调,1140,漏电流阈值设置,已映射,pcs,2040,leakageCurrThresholdSetting,./config/pcs/PCS_英博_125.xlsx,遥调,漏电流阈值设置,A,A,
+遥调,1141,绝缘电阻阈值设置,已映射,pcs,2041,insulationResistanceThresholdSetting,./config/pcs/PCS_英博_125.xlsx,遥调,绝缘电阻阈值设置,KΩ,KΩ,
+遥调,1142,一次调频使能,已映射,pcs,2042,primaryFreqModEnable,./config/pcs/PCS_英博_125.xlsx,遥调,一次调频使能,,,
+遥调,1200,总电压过高严重报警,已映射,bcu,1000,seriousAlmHighTotalV,./config/bms/BCU_永泰.xlsx,信号,总电压过高严重报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1201,总电压过高中度报警,已映射,bcu,1001,moderateAlmHighTotalV,./config/bms/BCU_永泰.xlsx,信号,总电压过高中度报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1202,总电压过高轻微报警,已映射,bcu,1002,slightAlmHighTotalV,./config/bms/BCU_永泰.xlsx,信号,总电压过高轻微报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1203,总电压过低严重报警,已映射,bcu,1003,seriousAlmLowTotalV,./config/bms/BCU_永泰.xlsx,信号,总电压过低严重报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1204,总电压过低中度报警,已映射,bcu,1004,moderateAlmLowTotalV,./config/bms/BCU_永泰.xlsx,信号,总电压过低中度报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1205,总电压过低轻微报警,已映射,bcu,1005,minorAlmLowTotalV,./config/bms/BCU_永泰.xlsx,信号,总电压过低轻微报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1206,总压差过大严重报警,已映射,bcu,1006,seriousAlmExcessTotalPressureDiff,./config/bms/BCU_永泰.xlsx,信号,总压差过大严重报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1207,总压差过大中度报警,已映射,bcu,1007,moderateAlmExcessTotalPressureDiff,./config/bms/BCU_永泰.xlsx,信号,总压差过大中度报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1208,总压差过大轻微报警,已映射,bcu,1008,minorAlmExcessTotalPressureDiff,./config/bms/BCU_永泰.xlsx,信号,总压差过大轻微报警,V,V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1209,绝缘阻值过低严重报警,已映射,bcu,1009,seriousAlmLowInsulationR,./config/bms/BCU_永泰.xlsx,信号,绝缘阻值过低严重报警,Ω/V,Ω/V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1210,绝缘阻值过低中度报警,已映射,bcu,1010,moderateAlmLowInsulationR,./config/bms/BCU_永泰.xlsx,信号,绝缘阻值过低中度报警,Ω/V,Ω/V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1211,绝缘阻值过低轻微报警,已映射,bcu,1011,minorAlmLowInsulationR,./config/bms/BCU_永泰.xlsx,信号,绝缘阻值过低轻微报警,Ω/V,Ω/V,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1212,SOC 过低严重报警,已映射,bcu,1012,seriousAlmLowSoc,./config/bms/BCU_永泰.xlsx,信号,SOC 过低严重报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1213,SOC 过低中度报警,已映射,bcu,1013,socLowModerateAlm,./config/bms/BCU_永泰.xlsx,信号,SOC 过低中度报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1214,SOC 过低轻微报警,已映射,bcu,1014,socLowSlightAlm,./config/bms/BCU_永泰.xlsx,信号,SOC 过低轻微报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1215,SOC 过高严重报警,已映射,bcu,1015,seriousAlmHighSoc,./config/bms/BCU_永泰.xlsx,信号,SOC 过高严重报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1216,SOC 过高中度报警,已映射,bcu,1016,socHighModerateAlm,./config/bms/BCU_永泰.xlsx,信号,SOC 过高中度报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1217,SOC 过高轻微报警,已映射,bcu,1017,socHighSlightAlm,./config/bms/BCU_永泰.xlsx,信号,SOC 过高轻微报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1218,SOH 过低严重报警,已映射,bcu,1018,seriousAlmLowSoh,./config/bms/BCU_永泰.xlsx,信号,SOH 过低严重报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1219,SOH 过低中度报警,已映射,bcu,1019,sohLowModerateAlm,./config/bms/BCU_永泰.xlsx,信号,SOH 过低中度报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1220,SOH 过低轻微报警,已映射,bcu,1020,sohLowSlightAlm,./config/bms/BCU_永泰.xlsx,信号,SOH 过低轻微报警,%,%,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1221,高压箱温度过高严重告警,已映射,bcu,1021,highVBoxTSevereAlm,./config/bms/BCU_永泰.xlsx,信号,高压箱温度过高严重告警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1222,高压箱温度过高中度告警,已映射,bcu,1022,highVBoxTModerateAlm,./config/bms/BCU_永泰.xlsx,信号,高压箱温度过高中度告警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1223,高压箱温度过高轻微告警,已映射,bcu,1023,highVBoxTSlightAlm,./config/bms/BCU_永泰.xlsx,信号,高压箱温度过高轻微告警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1224,组单体电压过高严重报警,已映射,bcu,1024,seriousAlmHighVCellsInGroup,./config/bms/BCU_永泰.xlsx,信号,组单体电压过高严重报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1225,组单体电压过高中度报警,已映射,bcu,1025,moderateAlmHighVCellsInGroup,./config/bms/BCU_永泰.xlsx,信号,组单体电压过高中度报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1226,组单体电压过高轻微报警,已映射,bcu,1026,slightAlmHighVCellsInGroup,./config/bms/BCU_永泰.xlsx,信号,组单体电压过高轻微报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1227,单体电压极高报警,已映射,bcu,1027,singleCellVHighAlm,./config/bms/BCU_永泰.xlsx,信号,单体电压极高报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1228,组单体电压过低严重报警,已映射,bcu,1028,seriousAlmLowVCellsInGroup,./config/bms/BCU_永泰.xlsx,信号,组单体电压过低严重报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1229,组单体电压过低中度报警,已映射,bcu,1029,moderateAlmLowVCellsInGroup,./config/bms/BCU_永泰.xlsx,信号,组单体电压过低中度报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1230,组单体电压过低轻微报警,已映射,bcu,1030,slightAlmLowVCellsInGroup,./config/bms/BCU_永泰.xlsx,信号,组单体电压过低轻微报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1231,单体电压极低,已映射,bcu,1031,extremelyLowCellV,./config/bms/BCU_永泰.xlsx,信号,单体电压极低,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1232,组单体压差过大严重报警,已映射,bcu,1032,seriousAlmExcessCellPressureDiff,./config/bms/BCU_永泰.xlsx,信号,组单体压差过大严重报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1233,组单体压差过大中度报警,已映射,bcu,1033,moderateAlmExcessCellPressureDiff,./config/bms/BCU_永泰.xlsx,信号,组单体压差过大中度报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1234,组单体压差过大轻微报警,已映射,bcu,1034,minorAlmExcessCellPressureDiff,./config/bms/BCU_永泰.xlsx,信号,组单体压差过大轻微报警,mV,mV,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1235,组放电温度过高严重报警,已映射,bcu,1035,severeAlmHighDischgTInGroup,./config/bms/BCU_永泰.xlsx,信号,组放电温度过高严重报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1236,组放电温度过高中度报警,已映射,bcu,1036,moderateAlmHighGroupDischgT,./config/bms/BCU_永泰.xlsx,信号,组放电温度过高中度报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1237,组放电温度过高轻微报警,已映射,bcu,1037,groupDischgTTooHighSlightAlm,./config/bms/BCU_永泰.xlsx,信号,组放电温度过高轻微报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1238,组放电温度过低严重报警,已映射,bcu,1038,severeAlmLowDischgTOfGroup,./config/bms/BCU_永泰.xlsx,信号,组放电温度过低严重报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1239,组放电温度过低中度报警,已映射,bcu,1039,moderateAlmLowGroupDischgT,./config/bms/BCU_永泰.xlsx,信号,组放电温度过低中度报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1240,组放电温度过低轻微报警,已映射,bcu,1040,minorAlmLowGroupDischgT,./config/bms/BCU_永泰.xlsx,信号,组放电温度过低轻微报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1241,电池组温差过大严重报警,已映射,bcu,1041,severeAlmExcessTDiffInBatteryPack,./config/bms/BCU_永泰.xlsx,信号,电池组温差过大严重报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1242,电池组温差过大中度报警,已映射,bcu,1042,moderateAlmExcessTDiffInBatteryPack,./config/bms/BCU_永泰.xlsx,信号,电池组温差过大中度报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1243,电池组温差过大轻微报警,已映射,bcu,1043,slightAlmExcessTDiffInBatteryPack,./config/bms/BCU_永泰.xlsx,信号,电池组温差过大轻微报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1244,电池温升过高严重报警,已映射,bcu,1044,severeAlmHighBatteryTRise,./config/bms/BCU_永泰.xlsx,信号,电池温升过高严重报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1245,电池温升过高中度报警,已映射,bcu,1045,moderateAlmHighBatteryTRise,./config/bms/BCU_永泰.xlsx,信号,电池温升过高中度报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1246,电池温升过高轻微报警,已映射,bcu,1046,slightAlmHighBatteryTRise,./config/bms/BCU_永泰.xlsx,信号,电池温升过高轻微报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1247,组充电温度过高严重报警,已映射,bcu,1047,seriousAlmHighChgTInGroup,./config/bms/BCU_永泰.xlsx,信号,组充电温度过高严重报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1248,组充电温度过高中度报警,已映射,bcu,1048,moderateAlmHighChgTInGroup,./config/bms/BCU_永泰.xlsx,信号,组充电温度过高中度报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1249,组充电温度过高轻微报警,已映射,bcu,1049,groupChgTTooHighSlightAlm,./config/bms/BCU_永泰.xlsx,信号,组充电温度过高轻微报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1250,组充电温度过低严重报警,已映射,bcu,1050,seriousAlmLowChgTOfGroup,./config/bms/BCU_永泰.xlsx,信号,组充电温度过低严重报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1251,组充电温度过低中度报警,已映射,bcu,1051,moderateAlmLowGroupChgT,./config/bms/BCU_永泰.xlsx,信号,组充电温度过低中度报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1252,组充电温度过低轻微报警,已映射,bcu,1052,groupChgTTooLowSlightAlm,./config/bms/BCU_永泰.xlsx,信号,组充电温度过低轻微报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1253,极柱温度过高严重报警,已映射,bcu,1053,severeAlmHighPoleT,./config/bms/BCU_永泰.xlsx,信号,极柱温度过高严重报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1254,极柱温度过高中度报警,已映射,bcu,1054,highPoleTModerateAlm,./config/bms/BCU_永泰.xlsx,信号,极柱温度过高中度报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1255,极柱温度过高轻微报警,已映射,bcu,1055,slightAlmHighPoleT,./config/bms/BCU_永泰.xlsx,信号,极柱温度过高轻微报警,℃,℃,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1256,放电电流过大严重报警,已映射,bcu,1056,seriousAlmExcessDischgI,./config/bms/BCU_永泰.xlsx,信号,放电电流过大严重报警,A,A,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1257,放电电流过大中度报警,已映射,bcu,1057,moderateAlmExcessDischgI,./config/bms/BCU_永泰.xlsx,信号,放电电流过大中度报警,A,A,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1258,放电电流过大轻微报警,已映射,bcu,1058,minorAlmExcessDischgI,./config/bms/BCU_永泰.xlsx,信号,放电电流过大轻微报警,A,A,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1259,充电电流过大严重报警,已映射,bcu,1059,seriousAlmExcessChgI,./config/bms/BCU_永泰.xlsx,信号,充电电流过大严重报警,A,A,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1260,充电电流过大中度报警,已映射,bcu,1060,moderateAlmExcessChgI,./config/bms/BCU_永泰.xlsx,信号,充电电流过大中度报警,A,A,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥调,1261,充电电流过大轻微报警,已映射,bcu,1061,minorAlmExcessChgI,./config/bms/BCU_永泰.xlsx,信号,充电电流过大轻微报警,A,A,源CAN报文为BMS→EMS周期上报；按协议映射，参数写入能力需设备端确认
+遥信,500,PCS 硬件故障-A 相硬件过流,已映射,emu,500,Hardware fault - Phase A hardware overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点500；来源pcs点156（PCS 控制软件故障字 1）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,501,PCS 硬件故障-B 相硬件过流,已映射,emu,501,Hardware fault - Phase B hardware overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点501；来源pcs点156（PCS 控制软件故障字 1）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,502,PCS 硬件故障-C 相硬件过流,已映射,emu,502,Hardware fault - Phase C hardware overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点502；来源pcs点156（PCS 控制软件故障字 1）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,503,PCS 硬件故障-N 相硬件过流,已映射,emu,503,Hardware fault - Phase N hardware overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点503；来源pcs点156（PCS 控制软件故障字 1）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,504,PCS 硬件故障-交流直流功率不匹配,已映射,emu,504,Hardware fault - AC/DC power mismatch,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点504；来源pcs点156（PCS 控制软件故障字 1）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,505,PCS 硬件故障-辅助源掉电,已映射,emu,505,Hardware fault - Auxiliary source power failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点505；来源pcs点156（PCS 控制软件故障字 1）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,506,PCS 硬件故障-温度过低或传感器故障,已映射,emu,506,Hardware fault - Low temperature or sensor failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点506；来源pcs点156（PCS 控制软件故障字 1）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,507,PCS 硬件故障-绝缘故障,已映射,emu,507,Hardware fault - Insulation failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点507；来源pcs点156（PCS 控制软件故障字 1）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,508,PCS 硬件故障-总驱动故障,已映射,emu,508,Hardware fault - Total drive failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点508；来源pcs点156（PCS 控制软件故障字 1）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,509,PCS 软件故障-A 相驱动故障,已映射,emu,509,Software fault - Phase A drive failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点509；来源pcs点156（PCS 控制软件故障字 1）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,510,PCS 硬件故障-B 相驱动故障,已映射,emu,510,Hardware fault - Phase B drive failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点510；来源pcs点156（PCS 控制软件故障字 1）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,511,PCS 硬件故障-C 相驱动故障,已映射,emu,511,Hardware fault - Phase C drive failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点511；来源pcs点156（PCS 控制软件故障字 1）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,512,PCS 硬件故障-N 相驱动故障,已映射,emu,512,Hardware fault - Phase N drive failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点512；来源pcs点156（PCS 控制软件故障字 1）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,513,PCS 硬件故障-散热器过温故障,已映射,emu,513,Hardware fault - Heatsink overtemperature fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点513；来源pcs点156（PCS 控制软件故障字 1）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,514,PCS 硬件故障-环境过温故障,已映射,emu,514,Hardware fault - Environmental overtemperature fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 1,,,EMU告警点514；来源pcs点156（PCS 控制软件故障字 1）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,515,PCS 软件故障-A 相输出过载,已映射,emu,515,Software fault - Phase A output overload,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点515；来源pcs点157（PCS 控制软件故障字 2）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,516,PCS 软件故障-A 相输出过流,已映射,emu,516,Software fault - Phase A output overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点516；来源pcs点157（PCS 控制软件故障字 2）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,517,PCS 软件故障-B 相输出过载,已映射,emu,517,Software fault - Phase B output overload,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点517；来源pcs点157（PCS 控制软件故障字 2）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,518,PCS 软件故障-B 相输出过流,已映射,emu,518,Software fault - Phase B output overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点518；来源pcs点157（PCS 控制软件故障字 2）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,519,PCS 软件故障-C 相输出过载,已映射,emu,519,Software fault - Phase C output overload,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点519；来源pcs点157（PCS 控制软件故障字 2）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,520,PCS 软件故障-C 相输出过流,已映射,emu,520,Software fault - Phase C output overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点520；来源pcs点157（PCS 控制软件故障字 2）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,521,PCS 软件故障-N 相输出过载,已映射,emu,521,Software fault - Phase N output overload,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点521；来源pcs点157（PCS 控制软件故障字 2）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,522,PCS 软件故障-N 相输出过流,已映射,emu,522,Software fault - Phase N output overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点522；来源pcs点157（PCS 控制软件故障字 2）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,523,PCS 软件故障-交流过压,已映射,emu,523,Software fault - AC overvoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点523；来源pcs点157（PCS 控制软件故障字 2）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,524,PCS 软件故障-交流欠压,已映射,emu,524,Software fault - AC undervoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点524；来源pcs点157（PCS 控制软件故障字 2）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,525,PCS 软件故障-交流输出过压,已映射,emu,525,Software fault - AC output overvoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点525；来源pcs点157（PCS 控制软件故障字 2）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,526,PCS 软件故障-交流输出欠压,已映射,emu,526,Software fault - AC output undervoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点526；来源pcs点157（PCS 控制软件故障字 2）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,527,PCS 软件故障-THDU 超限,已映射,emu,527,Software fault - THDU over limit,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点527；来源pcs点157（PCS 控制软件故障字 2）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,528,PCS 软件故障-交流缺相,已映射,emu,528,Software fault - AC phase loss,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点528；来源pcs点157（PCS 控制软件故障字 2）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,529,PCS 软件故障-交流相序错误,已映射,emu,529,Software fault - AC phase sequence error,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点529；来源pcs点157（PCS 控制软件故障字 2）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,530,PCS 软件故障-直流反接故障,已映射,emu,530,Software fault - DC reverse connection fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 2,,,EMU告警点530；来源pcs点157（PCS 控制软件故障字 2）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,531,PCS 软件故障-直流母线软件过压,已映射,emu,531,Software fault - DC bus software overvoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点531；来源pcs点158（PCS 控制软件故障字 3）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,532,PCS 软件故障-直流母线软件欠压,已映射,emu,532,Software fault - DC bus software undervoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点532；来源pcs点158（PCS 控制软件故障字 3）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,533,PCS 软件故障-交流过频,已映射,emu,533,Software fault - AC overfrequency,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点533；来源pcs点158（PCS 控制软件故障字 3）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,534,PCS 软件故障-交流欠频,已映射,emu,534,Software fault - AC underfrequency,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点534；来源pcs点158（PCS 控制软件故障字 3）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,535,PCS 软件故障-直流充电过流,已映射,emu,535,Software fault - DC charging overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点535；来源pcs点158（PCS 控制软件故障字 3）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,536,PCS 软件故障-直流放电过流,已映射,emu,536,Software fault - DC discharging overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点536；来源pcs点158（PCS 控制软件故障字 3）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,537,PCS 软件故障-SPI 通信故障,已映射,emu,537,Software fault - SPI communication fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点537；来源pcs点158（PCS 控制软件故障字 3）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,538,PCS 软件故障-直流分量超标,已映射,emu,538,Software fault - DC component over limit,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点538；来源pcs点158（PCS 控制软件故障字 3）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,539,PCS 软件故障-交流继电器合闸故障,已映射,emu,539,Software fault - AC relay closing fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点539；来源pcs点158（PCS 控制软件故障字 3）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,540,PCS 软件故障-交流继电器分闸故障,已映射,emu,540,Software fault - AC relay opening fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点540；来源pcs点158（PCS 控制软件故障字 3）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,541,PCS 软件故障-交流软启继电器合闸故障,已映射,emu,541,Software fault - AC soft-start relay closing fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点541；来源pcs点158（PCS 控制软件故障字 3）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,542,PCS 软件故障-交流软启继电器分闸故障,已映射,emu,542,Software fault - AC soft-start relay opening fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点542；来源pcs点158（PCS 控制软件故障字 3）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,543,PCS 软件故障-直流主正合闸故障,已映射,emu,543,Software fault - DC main positive closing fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点543；来源pcs点158（PCS 控制软件故障字 3）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,544,PCS 软件故障-直流主正分闸故障,已映射,emu,544,Software fault - DC main positive opening fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点544；来源pcs点158（PCS 控制软件故障字 3）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,545,PCS 软件故障-直流主负合闸故障,已映射,emu,545,Software fault - DC main negative closing fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点545；来源pcs点158（PCS 控制软件故障字 3）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,546,PCS 软件故障-直流主负分闸故障,已映射,emu,546,Software fault - DC main negative opening fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 3,,,EMU告警点546；来源pcs点158（PCS 控制软件故障字 3）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,547,PCS 软件故障-铁电参数保存错误,已映射,emu,547,Software fault - Ferroelectric parameter save error,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点547；来源pcs点159（PCS 控制软件故障字 4）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,548,PCS 软件故障-直流软起失败,已映射,emu,548,Software fault - DC soft start failure,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点548；来源pcs点159（PCS 控制软件故障字 4）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,549,PCS 软件故障-交直流电压不匹配,已映射,emu,549,Software fault - AC/DC voltage mismatch,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点549；来源pcs点159（PCS 控制软件故障字 4）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,550,PCS 软件故障-电网孤岛故障,已映射,emu,550,Software fault - Grid islanding fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点550；来源pcs点159（PCS 控制软件故障字 4）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,551,PCS 软件故障-启动条件不满足,已映射,emu,551,Software fault - Start condition not met,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点551；来源pcs点159（PCS 控制软件故障字 4）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,552,PCS 软件故障-运行中开关故障,已映射,emu,552,Software fault - Switch fault during operation,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点552；来源pcs点159（PCS 控制软件故障字 4）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,553,PCS 软件故障-启动超时故障,已映射,emu,553,Software fault - Start timeout fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点553；来源pcs点159（PCS 控制软件故障字 4）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,554,PCS 软件故障-参数配置设置错误,已映射,emu,554,Software fault - Parameter configuration error,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点554；来源pcs点159（PCS 控制软件故障字 4）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,555,PCS 软件故障-支路瞬时值不平衡故障,已映射,emu,555,Software fault - Branch instantaneous value imbalance fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点555；来源pcs点159（PCS 控制软件故障字 4）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,556,PCS 软件故障-直路有效值不平衡异常,已映射,emu,556,Software fault - DC RMS value imbalance anomaly,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点556；来源pcs点159（PCS 控制软件故障字 4）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,557,PCS 软件故障-交流电压不平衡故障,已映射,emu,557,Software fault - AC voltage imbalance fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点557；来源pcs点159（PCS 控制软件故障字 4）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,558,PCS 软件告警-参数升级故障,已映射,emu,558,Software warning - Parameter upgrade fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点558；来源pcs点159（PCS 控制软件故障字 4）bit11；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,559,PCS 软件故障-铁电芯片故障,已映射,emu,559,Software fault - Ferroelectric chip fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点559；来源pcs点159（PCS 控制软件故障字 4）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,560,PCS 硬件故障-保险熔断故障,已映射,emu,560,Hardware fault - Fuse blown fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点560；来源pcs点159（PCS 控制软件故障字 4）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,561,PCS 软件故障-光纤通讯故障,已映射,emu,561,Software fault - Fiber optic communication fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 4,,,EMU告警点561；来源pcs点159（PCS 控制软件故障字 4）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,562,PCS 软件故障-电池软件过压,已映射,emu,562,Software fault - Battery software overvoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点562；来源pcs点160（PCS 控制软件故障字 5）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,563,PCS 软件故障-电池软件欠压,已映射,emu,563,Software fault - Battery software undervoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点563；来源pcs点160（PCS 控制软件故障字 5）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,564,PCS 软件故障-母线电压不平衡,已映射,emu,564,Software fault - Bus voltage imbalance,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点564；来源pcs点160（PCS 控制软件故障字 5）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,565,PCS 软件故障-半母线过压,已映射,emu,565,Software fault - Half bus overvoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点565；来源pcs点160（PCS 控制软件故障字 5）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,566,PCS 软件故障-内部通信掉线,已映射,emu,566,Software fault - Internal communication disconnection,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点566；来源pcs点160（PCS 控制软件故障字 5）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,567,PCS 漏电流超限保护,已映射,emu,567,Leakage current over limit protection,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点567；来源pcs点160（PCS 控制软件故障字 5）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,568,PCS 硬件故障-零漂,已映射,emu,568,Hardware fault - Zero drift,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点568；来源pcs点160（PCS 控制软件故障字 5）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,569,PCS 硬件故障-直流软起故障,已映射,emu,569,Hardware fault - DC soft start fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点569；来源pcs点160（PCS 控制软件故障字 5）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,570,PCS 硬件故障-交流过流,已映射,emu,570,Hardware fault - AC overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点570；来源pcs点160（PCS 控制软件故障字 5）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,571,PCS 软件故障-交流过流,已映射,emu,571,Software fault - AC overcurrent,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点571；来源pcs点160（PCS 控制软件故障字 5）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,572,PCS 硬件故障-半母线过压,已映射,emu,572,Hardware fault - Half bus overvoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点572；来源pcs点160（PCS 控制软件故障字 5）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,573,PCS 硬件故障-直流过压,已映射,emu,573,Hardware fault - DC overvoltage,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点573；来源pcs点160（PCS 控制软件故障字 5）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,574,PCS 硬件故障-交流软起故障,已映射,emu,574,Hardware fault - AC soft start fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 控制软件故障字 5,,,EMU告警点574；来源pcs点160（PCS 控制软件故障字 5）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,575,PCS 软件故障-ARM_内部通讯故障,已映射,emu,575,Software fault - ARM internal communication fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点575；来源pcs点164（PCS 通讯软件故障字 1）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,576,PCS 软件故障-ARM_EMS 通讯故障,已映射,emu,576,Software fault - ARM EMS communication fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点576；来源pcs点164（PCS 通讯软件故障字 1）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,577,PCS 软件故障-ARM_SPI 故障录波通讯故障,已映射,emu,577,Software fault - ARM SPI fault recording communication fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点577；来源pcs点164（PCS 通讯软件故障字 1）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,578,PCS 软件故障-ARM_SD 卡故障,已映射,emu,578,Software fault - ARM SD card fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点578；来源pcs点164（PCS 通讯软件故障字 1）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,579,PCS 软件故障-ARM_RTC 故障,已映射,emu,579,Software fault - ARM RTC fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点579；来源pcs点164（PCS 通讯软件故障字 1）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,580,PCS 软件故障-ARM_内部通讯协议版本不匹配,已映射,emu,580,Software fault - ARM internal communication protocol version mismatch,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点580；来源pcs点164（PCS 通讯软件故障字 1）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,581,PCS 软件故障-ARM_COM1 网口通讯故障,已映射,emu,581,Software fault - ARM COM1 network port communication fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点581；来源pcs点164（PCS 通讯软件故障字 1）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,582,PCS 软件故障-ARM_急停输入信号反馈,已映射,emu,582,Software fault - ARM emergency stop input signal feedback,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点582；来源pcs点164（PCS 通讯软件故障字 1）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,583,PCS 软件故障-ARM_BMS 干节点信号反馈,已映射,emu,583,Software fault - ARM BMS dry contact signal feedback,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点583；来源pcs点164（PCS 通讯软件故障字 1）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,584,PCS 软件故障-ARM_英博 STS 开关晶闸管过温,已映射,emu,584,Software fault - ARM Yingbo STS switch thyristor overtemperature,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 1,,,EMU告警点584；来源pcs点164（PCS 通讯软件故障字 1）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,585,PCS 软件故障-ARM_BMS 通讯故障,已映射,emu,585,Software fault - ARM BMS communication fault,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 2,,,EMU告警点585；来源pcs点165（PCS 通讯软件故障字 2）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,586,PCS 软件故障-ARM_BMS 温度异常,已映射,emu,586,Software fault - ARM BMS temperature abnormal,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 2,,,EMU告警点586；来源pcs点165（PCS 通讯软件故障字 2）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,587,PCS 软件故障-ARM_BMS 跳机,已映射,emu,587,Software fault - ARM BMS trip,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 2,,,EMU告警点587；来源pcs点165（PCS 通讯软件故障字 2）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,588,PCS 软件故障-ARM_BMS 电池告警,已映射,emu,588,Software fault - ARM BMS battery warning,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 2,,,EMU告警点588；来源pcs点165（PCS 通讯软件故障字 2）bit3；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,589,PCS 软件故障-ARM_软件急停故障反馈,已映射,emu,589,Software fault - ARM software emergency stop fault feedback,./config/pcs/PCS_英博_125.xlsx,遥测,PCS 通讯软件故障字 2,,,EMU告警点589；来源pcs点165（PCS 通讯软件故障字 2）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,590,BCU 从控概要故障,已映射,emu,590, Slave Controller Summary Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点590；来源bcu点100（其他报警信息）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,591,BCU NTC 故障,已映射,emu,591, NTC Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点591；来源bcu点100（其他报警信息）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,592,BCU 接触器粘连状态,已映射,emu,592, Contactor Stuck State,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点592；来源bcu点100（其他报警信息）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,593,BCU 内网通信故障,已映射,emu,593, Internal Network Communication Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点593；来源bcu点100（其他报警信息）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,594,BCU EEPROM 故障,已映射,emu,594, EEPROM Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点594；来源bcu点100（其他报警信息）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,595,BCU 电流传感器故障,已映射,emu,595, Current Sensor Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点595；来源bcu点100（其他报警信息）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,596,BCU 绝缘检测故障,已映射,emu,596, Insulation Detection Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点596；来源bcu点100（其他报警信息）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,597,BCU BAU 通信故障,已映射,emu,597, BAU Communication Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点597；来源bcu点100（其他报警信息）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,598,BCU 隔离开关状态,已映射,emu,598, Isolating Switch State,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点598；来源bcu点100（其他报警信息）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,599,BCU 熔断器故障,已映射,emu,599, Fuse Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点599；来源bcu点100（其他报警信息）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,600,BCU 主控初始化故障,已映射,emu,600, Main Controller Initialization Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点600；来源bcu点100（其他报警信息）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,601,BCU 功能安全告警,已映射,emu,601, Functional Safety Alarm,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点601；来源bcu点100（其他报警信息）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,602,BCU 高压箱温度故障,已映射,emu,602, High Voltage Box Temperature Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点602；来源bcu点100（其他报警信息）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,603,BCU 充放电回路异常,已映射,emu,603, Charge-Discharge Circuit Abnormality,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点603；来源bcu点100（其他报警信息）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,604,BCU 主控硬件故障,已映射,emu,604, Main Controller Hardware Fault,./config/bms/BCU_永泰.xlsx,信号,其他报警信息,,,EMU告警点604；来源bcu点100（其他报警信息）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,605,BCU I2C 读错误,已映射,emu,605, I2C Read Error,./config/bms/BCU_永泰.xlsx,信号,主控EEP故障状态,,,EMU告警点605；来源bcu点102（主控EEP故障状态）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,606,BCU I2C 写错误,已映射,emu,606, I2C Write Error,./config/bms/BCU_永泰.xlsx,信号,主控EEP故障状态,,,EMU告警点606；来源bcu点102（主控EEP故障状态）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,607,BCU EEPROM 故障,已映射,emu,607, EEPROM Fault,./config/bms/BCU_永泰.xlsx,信号,主控EEP故障状态,,,EMU告警点607；来源bcu点102（主控EEP故障状态）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,608,BCU 32K,已映射,emu,608,32K,./config/bms/BCU_永泰.xlsx,信号,主控EEP故障状态,,,EMU告警点608；来源bcu点102（主控EEP故障状态）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,609,BCU 从控初始化故障,已映射,emu,609, Slave Controller Initialization Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点609；来源bcu点103（从控详细故障报警）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,610,BCU 采样线故障,已映射,emu,610, Sampling Line Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点610；来源bcu点103（从控详细故障报警）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,611,BCU 连接线故障,已映射,emu,611, Connection Line Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点611；来源bcu点103（从控详细故障报警）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,612,BCU 采样芯片故障,已映射,emu,612, Sampling Chip Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点612；来源bcu点103（从控详细故障报警）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,613,BCU 电压采样故障,已映射,emu,613, Voltage Sampling Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点613；来源bcu点103（从控详细故障报警）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,614,BCU 电池温度采样故障,已映射,emu,614, Battery Temperature Sampling Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点614；来源bcu点103（从控详细故障报警）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,615,BCU 温度传感器故障,已映射,emu,615, Temperature Sensor Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点615；来源bcu点103（从控详细故障报警）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,616,BCU 接触器故障,已映射,emu,616, Contactor Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点616；来源bcu点103（从控详细故障报警）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,617,BCU EEPROM 故障,已映射,emu,617, EEPROM Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点617；来源bcu点103（从控详细故障报警）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,618,BCU 被动均衡故障,已映射,emu,618, Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点618；来源bcu点103（从控详细故障报警）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,619,BCU 被动均衡温度故障,已映射,emu,619, Passive Balancing Temperature Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点619；来源bcu点103（从控详细故障报警）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,620,BCU 主动均衡故障,已映射,emu,620, Active Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点620；来源bcu点103（从控详细故障报警）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,621,BCU 主动均衡温度故障,已映射,emu,621, Active Balancing Temperature Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点621；来源bcu点103（从控详细故障报警）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,622,BCU 极柱温度故障,已映射,emu,622, Pole Terminal Temperature Fault,./config/bms/BCU_永泰.xlsx,信号,从控详细故障报警,,,EMU告警点622；来源bcu点103（从控详细故障报警）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,623,BCU 总压差过大,已映射,emu,623, Total Voltage Difference Too Large,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点623；来源bcu点104（功能安全告警详细故障）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,624,BCU 绝缘过低,已映射,emu,624, Insulation Resistance Too Low,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点624；来源bcu点104（功能安全告警详细故障）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,625,BCU 单体电压过大,已映射,emu,625, Cell Voltage Overlimit,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点625；来源bcu点104（功能安全告警详细故障）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,626,BCU 单体温度过大,已映射,emu,626, Cell Temperature Overlimit,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点626；来源bcu点104（功能安全告警详细故障）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,627,BCU 单体电压更新故障,已映射,emu,627, Cell Voltage Update Fault,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点627；来源bcu点104（功能安全告警详细故障）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,628,BCU 极柱温度过高,已映射,emu,628, Pole Terminal Temperature Too High,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点628；来源bcu点104（功能安全告警详细故障）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,629,BCU 电流过高,已映射,emu,629, Overcurrent,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点629；来源bcu点104（功能安全告警详细故障）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,630,BCU 绝缘故障,已映射,emu,630, Insulation Fault,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点630；来源bcu点104（功能安全告警详细故障）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,631,BCU NTC 故障,已映射,emu,631, NTC Fault,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点631；来源bcu点104（功能安全告警详细故障）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,632,BCU 极柱温度传感器故障,已映射,emu,632, Pole Terminal Temperature Sensor Fault,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点632；来源bcu点104（功能安全告警详细故障）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,633,BCU 电池温度传感器故障,已映射,emu,633, Battery Temperature Sensor Fault,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点633；来源bcu点104（功能安全告警详细故障）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,634,BCU 电压采样故障,已映射,emu,634, Voltage Sampling Fault,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点634；来源bcu点104（功能安全告警详细故障）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,635,BCU 采样芯片故障,已映射,emu,635, Sampling Chip Fault,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点635；来源bcu点104（功能安全告警详细故障）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,636,BCU 电流采样故障,已映射,emu,636, Current Sampling Fault,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点636；来源bcu点104（功能安全告警详细故障）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,637,BCU 电池温度过低,已映射,emu,637, Battery Temperature Too Low,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点637；来源bcu点104（功能安全告警详细故障）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,638,BCU 充电电流过高,已映射,emu,638, Charging Overcurrent,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障,,,EMU告警点638；来源bcu点104（功能安全告警详细故障）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,639,BCU 组内主动温度过高,已映射,emu,639, Intra-group Active Temperature Too High,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点639；来源bcu点105（均衡错误类型高16位）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,640,BCU 组间主动温度过高,已映射,emu,640, Inter-group Active Temperature Too High,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点640；来源bcu点105（均衡错误类型高16位）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,641,BCU 单体电压过高,已映射,emu,641, Cell Voltage Too High,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点641；来源bcu点105（均衡错误类型高16位）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,642,BCU 单体电压过低,已映射,emu,642, Cell Voltage Too Low,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点642；来源bcu点105（均衡错误类型高16位）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,643,BCU 单体差异过大,已映射,emu,643, Cell Voltage Deviation Excessive,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点643；来源bcu点105（均衡错误类型高16位）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,644,BCU pwm 控制故障,已映射,emu,644, PWM Control Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点644；来源bcu点105（均衡错误类型高16位）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,645,BCU 温差过大,已映射,emu,645, Temperature Difference Excessive,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点645；来源bcu点105（均衡错误类型高16位）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,646,BCU 工作期超时,已映射,emu,646, Operating Period Timeout,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点646；来源bcu点105（均衡错误类型高16位）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,647,BCU 其他故障,已映射,emu,647, Other Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型高16位,,,EMU告警点647；来源bcu点105（均衡错误类型高16位）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,648,BCU 主动均衡模块打开故障,已映射,emu,648, Active Balancing Module Open Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点648；来源bcu点106（均衡错误类型低16位）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,649,BCU 主动均衡模块关闭故障,已映射,emu,649, Active Balancing Module Close Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点649；来源bcu点106（均衡错误类型低16位）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,650,BCU 主动均衡模块强制状态关闭故障,已映射,emu,650, Active Balancing Module Forced Close Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点650；来源bcu点106（均衡错误类型低16位）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,651,BCU 主动均衡模块控制故障,已映射,emu,651, Active Balancing Module Control Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点651；来源bcu点106（均衡错误类型低16位）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,652,BCU 组间充电故障,已映射,emu,652, Inter-group Charging Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点652；来源bcu点106（均衡错误类型低16位）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,653,BCU 组间放电故障,已映射,emu,653, Inter-group Discharging Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点653；来源bcu点106（均衡错误类型低16位）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,654,BCU 组间关闭故障,已映射,emu,654, Inter-group Close Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点654；来源bcu点106（均衡错误类型低16位）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,655,BCU 组间控制故障,已映射,emu,655, Inter-group Control Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点655；来源bcu点106（均衡错误类型低16位）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,656,BCU 组内被动打开故障,已映射,emu,656, Intra-group Passive Open Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点656；来源bcu点106（均衡错误类型低16位）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,657,BCU 组内被动关闭故障,已映射,emu,657, Intra-group Passive Close Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点657；来源bcu点106（均衡错误类型低16位）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,658,BCU 断线故障,已映射,emu,658, Wire Break Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点658；来源bcu点106（均衡错误类型低16位）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,659,BCU 电压采样故障,已映射,emu,659, Voltage Sampling Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点659；来源bcu点106（均衡错误类型低16位）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,660,BCU 温度采样故障,已映射,emu,660, Temperature Sampling Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点660；来源bcu点106（均衡错误类型低16位）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,661,BCU 通信故障,已映射,emu,661, Communication Fault,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点661；来源bcu点106（均衡错误类型低16位）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,662,BCU 电池温度过高,已映射,emu,662, Battery Temperature Too High,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点662；来源bcu点106（均衡错误类型低16位）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,663,BCU 组内被动温度过高,已映射,emu,663, Intra-group Passive Temperature Too High,./config/bms/BCU_永泰.xlsx,信号,均衡错误类型低16位,,,EMU告警点663；来源bcu点106（均衡错误类型低16位）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,664,BCU 从控 1 被动均衡故障,已映射,emu,664, Slave Controller 1 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点664；来源bcu点107（从控 1-16 被动均衡故障状态）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,665,BCU 从控 2 被动均衡故障,已映射,emu,665, Slave Controller 2 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点665；来源bcu点107（从控 1-16 被动均衡故障状态）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,666,BCU 从控 3 被动均衡故障,已映射,emu,666, Slave Controller 3 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点666；来源bcu点107（从控 1-16 被动均衡故障状态）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,667,BCU 从控 4 被动均衡故障,已映射,emu,667, Slave Controller 4 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点667；来源bcu点107（从控 1-16 被动均衡故障状态）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,668,BCU 从控 5 被动均衡故障,已映射,emu,668, Slave Controller 5 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点668；来源bcu点107（从控 1-16 被动均衡故障状态）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,669,BCU 从控 6 被动均衡故障,已映射,emu,669, Slave Controller 6 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点669；来源bcu点107（从控 1-16 被动均衡故障状态）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,670,BCU 从控 7 被动均衡故障,已映射,emu,670, Slave Controller 7 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点670；来源bcu点107（从控 1-16 被动均衡故障状态）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,671,BCU 从控 8 被动均衡故障,已映射,emu,671, Slave Controller 8 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点671；来源bcu点107（从控 1-16 被动均衡故障状态）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,672,BCU 从控 9 被动均衡故障,已映射,emu,672, Slave Controller 9 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点672；来源bcu点107（从控 1-16 被动均衡故障状态）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,673,BCU 从控 10 被动均衡故障,已映射,emu,673, Slave Controller 10 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点673；来源bcu点107（从控 1-16 被动均衡故障状态）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,674,BCU 从控 11 被动均衡故障,已映射,emu,674, Slave Controller 11 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点674；来源bcu点107（从控 1-16 被动均衡故障状态）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,675,BCU 从控 12 被动均衡故障,已映射,emu,675, Slave Controller 12 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点675；来源bcu点107（从控 1-16 被动均衡故障状态）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,676,BCU 从控 13 被动均衡故障,已映射,emu,676, Slave Controller 13 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点676；来源bcu点107（从控 1-16 被动均衡故障状态）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,677,BCU 从控 14 被动均衡故障,已映射,emu,677, Slave Controller 14 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点677；来源bcu点107（从控 1-16 被动均衡故障状态）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,678,BCU 从控 15 被动均衡故障,已映射,emu,678, Slave Controller 15 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点678；来源bcu点107（从控 1-16 被动均衡故障状态）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,679,BCU 从控 16 被动均衡故障,已映射,emu,679, Slave Controller 16 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 1-16 被动均衡故障状态,,,EMU告警点679；来源bcu点107（从控 1-16 被动均衡故障状态）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,680,BCU 从控 17 被动均衡故障,已映射,emu,680, Slave Controller 17 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点680；来源bcu点108（从控 17-32 被动均衡故障状态）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,681,BCU 从控 18 被动均衡故障,已映射,emu,681, Slave Controller 18 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点681；来源bcu点108（从控 17-32 被动均衡故障状态）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,682,BCU 从控 19 被动均衡故障,已映射,emu,682, Slave Controller 19 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点682；来源bcu点108（从控 17-32 被动均衡故障状态）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,683,BCU 从控 20 被动均衡故障,已映射,emu,683, Slave Controller 20 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点683；来源bcu点108（从控 17-32 被动均衡故障状态）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,684,BCU 从控 21 被动均衡故障,已映射,emu,684, Slave Controller 21 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点684；来源bcu点108（从控 17-32 被动均衡故障状态）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,685,BCU 从控 22 被动均衡故障,已映射,emu,685, Slave Controller 22 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点685；来源bcu点108（从控 17-32 被动均衡故障状态）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,686,BCU 从控 23 被动均衡故障,已映射,emu,686, Slave Controller 23 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点686；来源bcu点108（从控 17-32 被动均衡故障状态）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,687,BCU 从控 24 被动均衡故障,已映射,emu,687, Slave Controller 24 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点687；来源bcu点108（从控 17-32 被动均衡故障状态）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,688,BCU 从控 25 被动均衡故障,已映射,emu,688, Slave Controller 25 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点688；来源bcu点108（从控 17-32 被动均衡故障状态）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,689,BCU 从控 26 被动均衡故障,已映射,emu,689, Slave Controller 26 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点689；来源bcu点108（从控 17-32 被动均衡故障状态）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,690,BCU 从控 27 被动均衡故障,已映射,emu,690, Slave Controller 27 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点690；来源bcu点108（从控 17-32 被动均衡故障状态）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,691,BCU 从控 28 被动均衡故障,已映射,emu,691, Slave Controller 28 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点691；来源bcu点108（从控 17-32 被动均衡故障状态）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,692,BCU 从控 29 被动均衡故障,已映射,emu,692, Slave Controller 29 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点692；来源bcu点108（从控 17-32 被动均衡故障状态）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,693,BCU 从控 30 被动均衡故障,已映射,emu,693, Slave Controller 30 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点693；来源bcu点108（从控 17-32 被动均衡故障状态）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,694,BCU 从控 31 被动均衡故障,已映射,emu,694, Slave Controller 31 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点694；来源bcu点108（从控 17-32 被动均衡故障状态）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,695,BCU 从控 32 被动均衡故障,已映射,emu,695, Slave Controller 32 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 17-32 被动均衡故障状态,,,EMU告警点695；来源bcu点108（从控 17-32 被动均衡故障状态）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,696,BCU 从控 33 被动均衡故障,已映射,emu,696, Slave Controller 33 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点696；来源bcu点109（从控 33-48 被动均衡故障状态）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,697,BCU 从控 34 被动均衡故障,已映射,emu,697, Slave Controller 34 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点697；来源bcu点109（从控 33-48 被动均衡故障状态）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,698,BCU 从控 35 被动均衡故障,已映射,emu,698, Slave Controller 35 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点698；来源bcu点109（从控 33-48 被动均衡故障状态）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,699,BCU 从控 36 被动均衡故障,已映射,emu,699, Slave Controller 36 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点699；来源bcu点109（从控 33-48 被动均衡故障状态）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,700,BCU 从控 37 被动均衡故障,已映射,emu,700, Slave Controller 37 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点700；来源bcu点109（从控 33-48 被动均衡故障状态）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,701,BCU 从控 38 被动均衡故障,已映射,emu,701, Slave Controller 38 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点701；来源bcu点109（从控 33-48 被动均衡故障状态）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,702,BCU 从控 39 被动均衡故障,已映射,emu,702, Slave Controller 39 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点702；来源bcu点109（从控 33-48 被动均衡故障状态）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,703,BCU 从控 40 被动均衡故障,已映射,emu,703, Slave Controller 40 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点703；来源bcu点109（从控 33-48 被动均衡故障状态）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,704,BCU 从控 41 被动均衡故障,已映射,emu,704, Slave Controller 41 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点704；来源bcu点109（从控 33-48 被动均衡故障状态）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,705,BCU 从控 42 被动均衡故障,已映射,emu,705, Slave Controller 42 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点705；来源bcu点109（从控 33-48 被动均衡故障状态）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,706,BCU 从控 43 被动均衡故障,已映射,emu,706, Slave Controller 43 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点706；来源bcu点109（从控 33-48 被动均衡故障状态）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,707,BCU 从控 44 被动均衡故障,已映射,emu,707, Slave Controller 44 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点707；来源bcu点109（从控 33-48 被动均衡故障状态）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,708,BCU 从控 45 被动均衡故障,已映射,emu,708, Slave Controller 45 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点708；来源bcu点109（从控 33-48 被动均衡故障状态）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,709,BCU 从控 46 被动均衡故障,已映射,emu,709, Slave Controller 46 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点709；来源bcu点109（从控 33-48 被动均衡故障状态）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,710,BCU 从控 47 被动均衡故障,已映射,emu,710, Slave Controller 47 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点710；来源bcu点109（从控 33-48 被动均衡故障状态）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,711,BCU 从控 48 被动均衡故障,已映射,emu,711, Slave Controller 48 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 33-48 被动均衡故障状态,,,EMU告警点711；来源bcu点109（从控 33-48 被动均衡故障状态）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,712,BCU 从控 49 被动均衡故障,已映射,emu,712, Slave Controller 49 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点712；来源bcu点110（从控 49-64 被动均衡故障状态）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,713,BCU 从控 50 被动均衡故障,已映射,emu,713, Slave Controller 50 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点713；来源bcu点110（从控 49-64 被动均衡故障状态）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,714,BCU 从控 51 被动均衡故障,已映射,emu,714, Slave Controller 51 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点714；来源bcu点110（从控 49-64 被动均衡故障状态）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,715,BCU 从控 52 被动均衡故障,已映射,emu,715, Slave Controller 52 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点715；来源bcu点110（从控 49-64 被动均衡故障状态）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,716,BCU 从控 53 被动均衡故障,已映射,emu,716, Slave Controller 53 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点716；来源bcu点110（从控 49-64 被动均衡故障状态）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,717,BCU 从控 54 被动均衡故障,已映射,emu,717, Slave Controller 54 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点717；来源bcu点110（从控 49-64 被动均衡故障状态）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,718,BCU 从控 55 被动均衡故障,已映射,emu,718, Slave Controller 55 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点718；来源bcu点110（从控 49-64 被动均衡故障状态）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,719,BCU 从控 56 被动均衡故障,已映射,emu,719, Slave Controller 56 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点719；来源bcu点110（从控 49-64 被动均衡故障状态）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,720,BCU 从控 57 被动均衡故障,已映射,emu,720, Slave Controller 57 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点720；来源bcu点110（从控 49-64 被动均衡故障状态）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,721,BCU 从控 58 被动均衡故障,已映射,emu,721, Slave Controller 58 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点721；来源bcu点110（从控 49-64 被动均衡故障状态）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,722,BCU 从控 59 被动均衡故障,已映射,emu,722, Slave Controller 59 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点722；来源bcu点110（从控 49-64 被动均衡故障状态）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,723,BCU 从控 60 被动均衡故障,已映射,emu,723, Slave Controller 60 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点723；来源bcu点110（从控 49-64 被动均衡故障状态）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,724,BCU 从控 61 被动均衡故障,已映射,emu,724, Slave Controller 61 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点724；来源bcu点110（从控 49-64 被动均衡故障状态）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,725,BCU 从控 62 被动均衡故障,已映射,emu,725, Slave Controller 62 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点725；来源bcu点110（从控 49-64 被动均衡故障状态）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,726,BCU 从控 63 被动均衡故障,已映射,emu,726, Slave Controller 63 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点726；来源bcu点110（从控 49-64 被动均衡故障状态）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,727,BCU 从控 64 被动均衡故障,已映射,emu,727, Slave Controller 64 Passive Balancing Fault,./config/bms/BCU_永泰.xlsx,信号,从控 49-64 被动均衡故障状态,,,EMU告警点727；来源bcu点110（从控 49-64 被动均衡故障状态）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,728,BCU BMU17 通信故障,已映射,emu,728, BMU17 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点728；来源bcu点111（BMU 17-32 通信状态）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,729,BCU BMU18 通信故障,已映射,emu,729, BMU18 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点729；来源bcu点111（BMU 17-32 通信状态）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,730,BCU BMU19 通信故障,已映射,emu,730, BMU19 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点730；来源bcu点111（BMU 17-32 通信状态）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,731,BCU BMU20 通信故障,已映射,emu,731, BMU20 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点731；来源bcu点111（BMU 17-32 通信状态）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,732,BCU BMU21 通信故障,已映射,emu,732, BMU21 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点732；来源bcu点111（BMU 17-32 通信状态）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,733,BCU BMU22 通信故障,已映射,emu,733, BMU22 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点733；来源bcu点111（BMU 17-32 通信状态）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,734,BCU BMU23 通信故障,已映射,emu,734, BMU23 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点734；来源bcu点111（BMU 17-32 通信状态）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,735,BCU BMU24 通信故障,已映射,emu,735, BMU24 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点735；来源bcu点111（BMU 17-32 通信状态）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,736,BCU BMU25 通信故障,已映射,emu,736, BMU25 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点736；来源bcu点111（BMU 17-32 通信状态）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,737,BCU BMU26 通信故障,已映射,emu,737, BMU26 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点737；来源bcu点111（BMU 17-32 通信状态）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,738,BCU BMU27 通信故障,已映射,emu,738, BMU27 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点738；来源bcu点111（BMU 17-32 通信状态）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,739,BCU BMU28 通信故障,已映射,emu,739, BMU28 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点739；来源bcu点111（BMU 17-32 通信状态）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,740,BCU BMU29 通信故障,已映射,emu,740, BMU29 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点740；来源bcu点111（BMU 17-32 通信状态）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,741,BCU BMU30 通信故障,已映射,emu,741, BMU30 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点741；来源bcu点111（BMU 17-32 通信状态）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,742,BCU BMU31 通信故障,已映射,emu,742, BMU31 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点742；来源bcu点111（BMU 17-32 通信状态）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,743,BCU BMU32 通信故障,已映射,emu,743, BMU32 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 通信状态,,,EMU告警点743；来源bcu点111（BMU 17-32 通信状态）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,744,BCU BMU1 通信故障,已映射,emu,744, BMU1 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点744；来源bcu点112（BMU 1-16 通信状态）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,745,BCU BMU2 通信故障,已映射,emu,745, BMU2 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点745；来源bcu点112（BMU 1-16 通信状态）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,746,BCU BMU3 通信故障,已映射,emu,746, BMU3 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点746；来源bcu点112（BMU 1-16 通信状态）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,747,BCU BMU4 通信故障,已映射,emu,747, BMU4 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点747；来源bcu点112（BMU 1-16 通信状态）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,748,BCU BMU5 通信故障,已映射,emu,748, BMU5 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点748；来源bcu点112（BMU 1-16 通信状态）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,749,BCU BMU6 通信故障,已映射,emu,749, BMU6 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点749；来源bcu点112（BMU 1-16 通信状态）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,750,BCU BMU7 通信故障,已映射,emu,750, BMU7 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点750；来源bcu点112（BMU 1-16 通信状态）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,751,BCU BMU8 通信故障,已映射,emu,751, BMU8 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点751；来源bcu点112（BMU 1-16 通信状态）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,752,BCU BMU9 通信故障,已映射,emu,752, BMU9 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点752；来源bcu点112（BMU 1-16 通信状态）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,753,BCU BMU10 通信故障,已映射,emu,753, BMU10 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点753；来源bcu点112（BMU 1-16 通信状态）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,754,BCU BMU11 通信故障,已映射,emu,754, BMU11 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点754；来源bcu点112（BMU 1-16 通信状态）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,755,BCU BMU12 通信故障,已映射,emu,755, BMU12 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点755；来源bcu点112（BMU 1-16 通信状态）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,756,BCU BMU13 通信故障,已映射,emu,756, BMU13 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点756；来源bcu点112（BMU 1-16 通信状态）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,757,BCU BMU14 通信故障,已映射,emu,757, BMU14 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点757；来源bcu点112（BMU 1-16 通信状态）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,758,BCU BMU15 通信故障,已映射,emu,758, BMU15 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点758；来源bcu点112（BMU 1-16 通信状态）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,759,BCU BMU16 通信故障,已映射,emu,759, BMU16 Communication Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 通信状态,,,EMU告警点759；来源bcu点112（BMU 1-16 通信状态）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,760,BCU BMU 硬件故障,已映射,emu,760, BMU Hardware Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点760；来源bcu点113（主控对外故障报警）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,761,BCU BCU 硬件故障,已映射,emu,761, BCU Hardware Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点761；来源bcu点113（主控对外故障报警）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,762,BCU 熔断器故障,已映射,emu,762, Fuse Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点762；来源bcu点113（主控对外故障报警）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,763,BCU 接触器粘连故障,已映射,emu,763, Contactor Adhesion Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点763；来源bcu点113（主控对外故障报警）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,764,BCU BMU 通信故障,已映射,emu,764, BMU Communication Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点764；来源bcu点113（主控对外故障报警）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,765,BCU BAU 通信故障,已映射,emu,765, BAU Communication Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点765；来源bcu点113（主控对外故障报警）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,766,BCU 电流传感器故障,已映射,emu,766, Current Sensor Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点766；来源bcu点113（主控对外故障报警）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,767,BCU 绝缘监测设备故障,已映射,emu,767, Insulation Monitoring Device Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点767；来源bcu点113（主控对外故障报警）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,768,BCU 隔开开关异常断开,已映射,emu,768, Isolating Switch Abnormal Disconnection,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点768；来源bcu点113（主控对外故障报警）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,769,BCU NTC 故障,已映射,emu,769, NTC Fault,./config/bms/BCU_永泰.xlsx,信号,主控对外故障报警,,,EMU告警点769；来源bcu点113（主控对外故障报警）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,770,BCU 总电压过压严重报警,已映射,emu,770, Total Voltage Severe Overvoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点770；来源bcu点114（Rack 严重报警）bit0；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,771,BCU 总电压欠压严重报警,已映射,emu,771, Total Voltage Severe Undervoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点771；来源bcu点114（Rack 严重报警）bit1；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,772,BCU 单体过压严重报警,已映射,emu,772, Cell Severe Overvoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点772；来源bcu点114（Rack 严重报警）bit2；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,773,BCU 单体欠压严重报警,已映射,emu,773, Cell Severe Undervoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点773；来源bcu点114（Rack 严重报警）bit3；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,774,BCU 放电电流过大严重报警,已映射,emu,774, Severe Over-Discharge Current Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点774；来源bcu点114（Rack 严重报警）bit4；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,775,BCU 充电电流过大严重报警,已映射,emu,775, Severe Over-Charge Current Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点775；来源bcu点114（Rack 严重报警）bit5；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,776,BCU 放电电池过温严重报警,已映射,emu,776, Battery Severe Over-Temperature Alarm During Discharge,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点776；来源bcu点114（Rack 严重报警）bit6；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,777,BCU 放电电池欠温严重报警,已映射,emu,777, Battery Severe Low-Temperature Alarm During Discharge,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点777；来源bcu点114（Rack 严重报警）bit7；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,778,BCU 充电电池过温严重报警,已映射,emu,778, Battery Severe Over-Temperature Alarm During Charge,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点778；来源bcu点114（Rack 严重报警）bit8；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,779,BCU 充电电池欠温严重报警,已映射,emu,779, Battery Severe Low-Temperature Alarm During Charge,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点779；来源bcu点114（Rack 严重报警）bit9；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,780,BCU 绝缘阻值过低严重报警,已映射,emu,780, Severe Low Insulation Resistance Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点780；来源bcu点114（Rack 严重报警）bit10；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,781,BCU 极柱温度过高严重报警,已映射,emu,781, Pole Terminal Over-Temperature Severe Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点781；来源bcu点114（Rack 严重报警）bit11；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,782,BCU 高压箱连接器温度过高严重报警,已映射,emu,782, High-Voltage Box Connector Over-Temperature Severe Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点782；来源bcu点114（Rack 严重报警）bit12；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,783,BCU 单体压差严重告警,已映射,emu,783, Severe Cell Voltage Difference Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点783；来源bcu点114（Rack 严重报警）bit13；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,784,BCU 单体温差严重报警,已映射,emu,784, Severe Cell Temperature Difference Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点784；来源bcu点114（Rack 严重报警）bit14；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,785,BCU SOC 低严重报警,已映射,emu,785, Severe Low SOC Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 严重报警,,,EMU告警点785；来源bcu点114（Rack 严重报警）bit15；告警等级3；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,786,BCU 总电压过压中度报警,已映射,emu,786, Total Voltage Moderate Overvoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点786；来源bcu点115（Rack 中度报警）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,787,BCU 总电压欠压中度报警,已映射,emu,787, Total Voltage Moderate Undervoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点787；来源bcu点115（Rack 中度报警）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,788,BCU 单体过压中度报警,已映射,emu,788, Cell Moderate Overvoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点788；来源bcu点115（Rack 中度报警）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,789,BCU 单体欠压中度报警,已映射,emu,789, Cell Moderate Undervoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点789；来源bcu点115（Rack 中度报警）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,790,BCU 放电电流过大中度报警,已映射,emu,790, Moderate Over-Discharge Current Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点790；来源bcu点115（Rack 中度报警）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,791,BCU 充电电流过大中度报警,已映射,emu,791, Moderate Over-Charge Current Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点791；来源bcu点115（Rack 中度报警）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,792,BCU 放电电池过温中度报警,已映射,emu,792, Battery Moderate Over-Temperature Alarm During Discharge,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点792；来源bcu点115（Rack 中度报警）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,793,BCU 放电电池欠温中度报警,已映射,emu,793, Battery Moderate Low-Temperature Alarm During Discharge,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点793；来源bcu点115（Rack 中度报警）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,794,BCU 充电电池过温中度报警,已映射,emu,794, Battery Moderate Over-Temperature Alarm During Charge,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点794；来源bcu点115（Rack 中度报警）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,795,BCU 充电电池欠温中度报警,已映射,emu,795, Battery Moderate Low-Temperature Alarm During Charge,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点795；来源bcu点115（Rack 中度报警）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,796,BCU 绝缘阻值过低中度报警,已映射,emu,796, Moderate Low Insulation Resistance Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点796；来源bcu点115（Rack 中度报警）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,797,BCU 极柱温度过高中度报警,已映射,emu,797, Pole Terminal Over-Temperature Moderate Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点797；来源bcu点115（Rack 中度报警）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,798,BCU 高压箱连接器温度过高中度报警,已映射,emu,798, High-Voltage Box Connector Over-Temperature Moderate Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点798；来源bcu点115（Rack 中度报警）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,799,BCU 单体压差中度告警,已映射,emu,799, Moderate Cell Voltage Difference Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点799；来源bcu点115（Rack 中度报警）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,800,BCU 单体温差中度报警,已映射,emu,800, Moderate Cell Temperature Difference Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点800；来源bcu点115（Rack 中度报警）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,801,BCU SOC 低中度报警,已映射,emu,801, Moderate Low SOC Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 中度报警,,,EMU告警点801；来源bcu点115（Rack 中度报警）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,802,BCU 总电压过压轻微报警,已映射,emu,802, Total Voltage Slight Overvoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点802；来源bcu点116（Rack 轻微报警）bit0；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,803,BCU 总电压欠压轻微报警,已映射,emu,803, Total Voltage Slight Undervoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点803；来源bcu点116（Rack 轻微报警）bit1；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,804,BCU 单体过压轻微报警,已映射,emu,804, Cell Slight Overvoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点804；来源bcu点116（Rack 轻微报警）bit2；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,805,BCU 单体欠压轻微报警,已映射,emu,805, Cell Slight Undervoltage Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点805；来源bcu点116（Rack 轻微报警）bit3；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,806,BCU 放电电流过大轻微报警,已映射,emu,806, Slight Over-Discharge Current Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点806；来源bcu点116（Rack 轻微报警）bit4；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,807,BCU 充电电流过大轻微报警,已映射,emu,807, Slight Over-Charge Current Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点807；来源bcu点116（Rack 轻微报警）bit5；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,808,BCU 放电电池过温轻微报警,已映射,emu,808, Battery Slight Over-Temperature Alarm During Discharge,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点808；来源bcu点116（Rack 轻微报警）bit6；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,809,BCU 放电电池欠温轻微报警,已映射,emu,809, Battery Slight Low-Temperature Alarm During Discharge,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点809；来源bcu点116（Rack 轻微报警）bit7；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,810,BCU 充电电池过温轻微报警,已映射,emu,810, Battery Slight Over-Temperature Alarm During Charge,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点810；来源bcu点116（Rack 轻微报警）bit8；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,811,BCU 充电电池欠温轻微报警,已映射,emu,811, Battery Slight Low-Temperature Alarm During Charge,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点811；来源bcu点116（Rack 轻微报警）bit9；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,812,BCU 绝缘阻值过低轻微报警,已映射,emu,812, Slight Low Insulation Resistance Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点812；来源bcu点116（Rack 轻微报警）bit10；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,813,BCU 极柱温度过高轻微报警,已映射,emu,813, Pole Terminal Over-Temperature Slight Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点813；来源bcu点116（Rack 轻微报警）bit11；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,814,BCU 高压箱连接器温度过高轻微报警,已映射,emu,814, High-Voltage Box Connector Over-Temperature Slight Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点814；来源bcu点116（Rack 轻微报警）bit12；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,815,BCU 单体压差轻微告警,已映射,emu,815, Slight Cell Voltage Difference Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点815；来源bcu点116（Rack 轻微报警）bit13；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,816,BCU 单体温差轻微报警,已映射,emu,816, Slight Cell Temperature Difference Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点816；来源bcu点116（Rack 轻微报警）bit14；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,817,BCU SOC 低轻微报警,已映射,emu,817, Slight Low SOC Alarm,./config/bms/BCU_永泰.xlsx,信号,Rack 轻微报警,,,EMU告警点817；来源bcu点116（Rack 轻微报警）bit15；告警等级1；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,818,BCU BMU33 概要故障,已映射,emu,818, BMU33 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点818；来源bcu点117（BMU 33-48 概要故障）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,819,BCU BMU34 概要故障,已映射,emu,819, BMU34 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点819；来源bcu点117（BMU 33-48 概要故障）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,820,BCU BMU35 概要故障,已映射,emu,820, BMU35 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点820；来源bcu点117（BMU 33-48 概要故障）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,821,BCU BMU36 概要故障,已映射,emu,821, BMU36 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点821；来源bcu点117（BMU 33-48 概要故障）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,822,BCU BMU37 概要故障,已映射,emu,822, BMU37 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点822；来源bcu点117（BMU 33-48 概要故障）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,823,BCU BMU38 概要故障,已映射,emu,823, BMU38 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点823；来源bcu点117（BMU 33-48 概要故障）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,824,BCU BMU39 概要故障,已映射,emu,824, BMU39 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点824；来源bcu点117（BMU 33-48 概要故障）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,825,BCU BMU40 概要故障,已映射,emu,825, BMU40 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点825；来源bcu点117（BMU 33-48 概要故障）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,826,BCU BMU41 概要故障,已映射,emu,826, BMU41 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点826；来源bcu点117（BMU 33-48 概要故障）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,827,BCU BMU42 概要故障,已映射,emu,827, BMU42 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点827；来源bcu点117（BMU 33-48 概要故障）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,828,BCU BMU43 概要故障,已映射,emu,828, BMU43 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点828；来源bcu点117（BMU 33-48 概要故障）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,829,BCU BMU44 概要故障,已映射,emu,829, BMU44 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点829；来源bcu点117（BMU 33-48 概要故障）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,830,BCU BMU45 概要故障,已映射,emu,830, BMU45 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点830；来源bcu点117（BMU 33-48 概要故障）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,831,BCU BMU46 概要故障,已映射,emu,831, BMU46 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点831；来源bcu点117（BMU 33-48 概要故障）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,832,BCU BMU47 概要故障,已映射,emu,832, BMU47 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点832；来源bcu点117（BMU 33-48 概要故障）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,833,BCU BMU48 概要故障,已映射,emu,833, BMU48 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 概要故障,,,EMU告警点833；来源bcu点117（BMU 33-48 概要故障）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,834,BCU BMU17 概要故障,已映射,emu,834, BMU17 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点834；来源bcu点118（BMU 17-32 概要故障）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,835,BCU BMU18 概要故障,已映射,emu,835, BMU18 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点835；来源bcu点118（BMU 17-32 概要故障）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,836,BCU BMU19 概要故障,已映射,emu,836, BMU19 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点836；来源bcu点118（BMU 17-32 概要故障）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,837,BCU BMU20 概要故障,已映射,emu,837, BMU20 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点837；来源bcu点118（BMU 17-32 概要故障）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,838,BCU BMU21 概要故障,已映射,emu,838, BMU21 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点838；来源bcu点118（BMU 17-32 概要故障）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,839,BCU BMU22 概要故障,已映射,emu,839, BMU22 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点839；来源bcu点118（BMU 17-32 概要故障）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,840,BCU BMU23 概要故障,已映射,emu,840, BMU23 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点840；来源bcu点118（BMU 17-32 概要故障）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,841,BCU BMU24 概要故障,已映射,emu,841, BMU24 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点841；来源bcu点118（BMU 17-32 概要故障）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,842,BCU BMU25 概要故障,已映射,emu,842, BMU25 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点842；来源bcu点118（BMU 17-32 概要故障）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,843,BCU BMU26 概要故障,已映射,emu,843, BMU26 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点843；来源bcu点118（BMU 17-32 概要故障）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,844,BCU BMU27 概要故障,已映射,emu,844, BMU27 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点844；来源bcu点118（BMU 17-32 概要故障）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,845,BCU BMU28 概要故障,已映射,emu,845, BMU28 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点845；来源bcu点118（BMU 17-32 概要故障）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,846,BCU BMU29 概要故障,已映射,emu,846, BMU29 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点846；来源bcu点118（BMU 17-32 概要故障）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,847,BCU BMU30 概要故障,已映射,emu,847, BMU30 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点847；来源bcu点118（BMU 17-32 概要故障）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,848,BCU BMU31 概要故障,已映射,emu,848, BMU31 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点848；来源bcu点118（BMU 17-32 概要故障）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,849,BCU BMU32 概要故障,已映射,emu,849, BMU32 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 17-32 概要故障,,,EMU告警点849；来源bcu点118（BMU 17-32 概要故障）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,850,BCU BMU1 概要故障,已映射,emu,850, BMU1 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点850；来源bcu点119（BMU 1-16 概要故障）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,851,BCU BMU2 概要故障,已映射,emu,851, BMU2 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点851；来源bcu点119（BMU 1-16 概要故障）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,852,BCU BMU3 概要故障,已映射,emu,852, BMU3 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点852；来源bcu点119（BMU 1-16 概要故障）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,853,BCU BMU4 概要故障,已映射,emu,853, BMU4 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点853；来源bcu点119（BMU 1-16 概要故障）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,854,BCU BMU5 概要故障,已映射,emu,854, BMU5 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点854；来源bcu点119（BMU 1-16 概要故障）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,855,BCU BMU6 概要故障,已映射,emu,855, BMU6 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点855；来源bcu点119（BMU 1-16 概要故障）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,856,BCU BMU7 概要故障,已映射,emu,856, BMU7 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点856；来源bcu点119（BMU 1-16 概要故障）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,857,BCU BMU8 概要故障,已映射,emu,857, BMU8 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点857；来源bcu点119（BMU 1-16 概要故障）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,858,BCU BMU9 概要故障,已映射,emu,858, BMU9 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点858；来源bcu点119（BMU 1-16 概要故障）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,859,BCU BMU10 概要故障,已映射,emu,859, BMU10 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点859；来源bcu点119（BMU 1-16 概要故障）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,860,BCU BMU11 概要故障,已映射,emu,860, BMU11 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点860；来源bcu点119（BMU 1-16 概要故障）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,861,BCU BMU12 概要故障,已映射,emu,861, BMU12 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点861；来源bcu点119（BMU 1-16 概要故障）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,862,BCU BMU13 概要故障,已映射,emu,862, BMU13 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点862；来源bcu点119（BMU 1-16 概要故障）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,863,BCU BMU14 概要故障,已映射,emu,863, BMU14 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点863；来源bcu点119（BMU 1-16 概要故障）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,864,BCU BMU15 概要故障,已映射,emu,864, BMU15 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点864；来源bcu点119（BMU 1-16 概要故障）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,865,BCU BMU16 概要故障,已映射,emu,865, BMU16 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 1-16 概要故障,,,EMU告警点865；来源bcu点119（BMU 1-16 概要故障）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,866,BCU BMU33 概要故障,已映射,emu,866, BMU33 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点866；来源bcu点120（BMU 33-48 通信故障）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,867,BCU BMU34 概要故障,已映射,emu,867, BMU34 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点867；来源bcu点120（BMU 33-48 通信故障）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,868,BCU BMU35 概要故障,已映射,emu,868, BMU35 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点868；来源bcu点120（BMU 33-48 通信故障）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,869,BCU BMU36 概要故障,已映射,emu,869, BMU36 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点869；来源bcu点120（BMU 33-48 通信故障）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,870,BCU BMU37 概要故障,已映射,emu,870, BMU37 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点870；来源bcu点120（BMU 33-48 通信故障）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,871,BCU BMU38 概要故障,已映射,emu,871, BMU38 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点871；来源bcu点120（BMU 33-48 通信故障）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,872,BCU BMU39 概要故障,已映射,emu,872, BMU39 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点872；来源bcu点120（BMU 33-48 通信故障）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,873,BCU BMU40 概要故障,已映射,emu,873, BMU40 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点873；来源bcu点120（BMU 33-48 通信故障）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,874,BCU BMU41 概要故障,已映射,emu,874, BMU41 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点874；来源bcu点120（BMU 33-48 通信故障）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,875,BCU BMU42 概要故障,已映射,emu,875, BMU42 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点875；来源bcu点120（BMU 33-48 通信故障）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,876,BCU BMU43 概要故障,已映射,emu,876, BMU43 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点876；来源bcu点120（BMU 33-48 通信故障）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,877,BCU BMU44 概要故障,已映射,emu,877, BMU44 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点877；来源bcu点120（BMU 33-48 通信故障）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,878,BCU BMU45 概要故障,已映射,emu,878, BMU45 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点878；来源bcu点120（BMU 33-48 通信故障）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,879,BCU BMU46 概要故障,已映射,emu,879, BMU46 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点879；来源bcu点120（BMU 33-48 通信故障）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,880,BCU BMU47 概要故障,已映射,emu,880, BMU47 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点880；来源bcu点120（BMU 33-48 通信故障）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,881,BCU BMU48 概要故障,已映射,emu,881, BMU48 Summary Fault,./config/bms/BCU_永泰.xlsx,信号,BMU 33-48 通信故障,,,EMU告警点881；来源bcu点120（BMU 33-48 通信故障）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,882,BCU 系统故障锁,已映射,emu,882, System Fault Lock,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点882；来源bcu点121（功能安全告警详细故障 2）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,883,BCU 单体电压极高,已映射,emu,883, Excessively High Cell Voltage,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点883；来源bcu点121（功能安全告警详细故障 2）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,884,BCU 单体电压极低,已映射,emu,884, Excessively Low Cell Voltage,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点884；来源bcu点121（功能安全告警详细故障 2）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,885,BCU 电池温度极高,已映射,emu,885, Excessively High Battery Temperature,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点885；来源bcu点121（功能安全告警详细故障 2）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,886,BCU 放电电池温度极高,已映射,emu,886, Excessively High Battery Temperature During Discharge,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点886；来源bcu点121（功能安全告警详细故障 2）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,887,BCU 充电电池温度极低,已映射,emu,887, Excessively Low Battery Temperature During Charge,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点887；来源bcu点121（功能安全告警详细故障 2）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,888,BCU 放电电池温度极低,已映射,emu,888, Excessively Low Battery Temperature During Discharge,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点888；来源bcu点121（功能安全告警详细故障 2）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,889,BCU 充电电流极高,已映射,emu,889, Excessively High Charging Current,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点889；来源bcu点121（功能安全告警详细故障 2）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,890,BCU 放电电流极高,已映射,emu,890, Excessively High Discharging Current,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点890；来源bcu点121（功能安全告警详细故障 2）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,891,BCU 电池总压极高,已映射,emu,891, Excessively High Total Battery Voltage,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点891；来源bcu点121（功能安全告警详细故障 2）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,892,BCU 电池总压极低,已映射,emu,892, Excessively Low Total Battery Voltage,./config/bms/BCU_永泰.xlsx,信号,功能安全告警详细故障 2,,,EMU告警点892；来源bcu点121（功能安全告警详细故障 2）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,893,TMS 环境温度传感器故障,已映射,emu,893,Ambient temperature sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点893；来源tms点20（故障代码1）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,894,TMS 回水温度传感器故障,已映射,emu,894,Return water temperature sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点894；来源tms点20（故障代码1）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,895,TMS 出水温度传感器故障,已映射,emu,895,Outlet water temperature sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点895；来源tms点20（故障代码1）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,896,TMS 回水压力传感器故障,已映射,emu,896,Return water pressure sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点896；来源tms点20（故障代码1）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,897,TMS 出水压力传感器故障,已映射,emu,897,Outlet water pressure sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点897；来源tms点20（故障代码1）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,898,TMS 吸气温度1传感器故障,已映射,emu,898,Suction temperature 1 sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点898；来源tms点20（故障代码1）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,899,TMS 排气温度1传感器故障,已映射,emu,899,Discharge temperature 1 sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点899；来源tms点20（故障代码1）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,900,TMS 吸气压力1传感器故障,已映射,emu,900,Suction pressure 1 sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点900；来源tms点20（故障代码1）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,901,TMS 排气压力1传感器故障,已映射,emu,901,Discharge pressure 1 sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点901；来源tms点20（故障代码1）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,902,TMS 吸气温度2传感器故障,已映射,emu,902,Suction temperature 2 sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点902；来源tms点20（故障代码1）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,903,TMS 排气温度2传感器故障,已映射,emu,903,Discharge temperature 2 sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点903；来源tms点20（故障代码1）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,904,TMS 吸气压力2传感器故障,已映射,emu,904,Suction pressure 2 sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点904；来源tms点20（故障代码1）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,905,TMS 排气压力2传感器故障,已映射,emu,905,Discharge pressure 2 sensor fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点905；来源tms点20（故障代码1）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,906,TMS 系统1高压告警（开关）,已映射,emu,906,System 1 high pressure alarm (switch),./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点906；来源tms点20（故障代码1）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,907,TMS 系统2高压告警（开关）,已映射,emu,907,System 2 high pressure alarm (switch),./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码1,,,EMU告警点907；来源tms点20（故障代码1）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,908,TMS 环温超限,已映射,emu,908,Ambient temperature over limit,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点908；来源tms点21（故障代码2）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,909,TMS 水泵故障,已映射,emu,909,Water pump fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点909；来源tms点21（故障代码2）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,910,TMS 系统1排气过热度过低,已映射,emu,910,System 1 discharge superheat too low,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点910；来源tms点21（故障代码2）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,911,TMS 系统2排气过热度过低,已映射,emu,911,System 2 discharge superheat too low,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点911；来源tms点21（故障代码2）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,912,TMS 系统1吸气压力低,已映射,emu,912,System 1 suction pressure low,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点912；来源tms点21（故障代码2）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,913,TMS 系统2吸气压力低,已映射,emu,913,System 2 suction pressure low,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点913；来源tms点21（故障代码2）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,914,TMS 系统1排气压力过高,已映射,emu,914,System 1 discharge pressure too high,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点914；来源tms点21（故障代码2）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,915,TMS 系统2排气压力过高,已映射,emu,915,System 2 discharge pressure too high,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点915；来源tms点21（故障代码2）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,916,TMS 系统1排气温度过高,已映射,emu,916,System 1 discharge temperature too high,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点916；来源tms点21（故障代码2）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,917,TMS 系统2排气温度过高,已映射,emu,917,System 2 discharge temperature too high,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点917；来源tms点21（故障代码2）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,918,TMS 系统1压比过高,已映射,emu,918,System 1 pressure ratio too high,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点918；来源tms点21（故障代码2）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,919,TMS 系统2压比过高,已映射,emu,919,System 2 pressure ratio too high,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点919；来源tms点21（故障代码2）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,920,TMS 系统1压比过低,已映射,emu,920,System 1 pressure ratio too low,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点920；来源tms点21（故障代码2）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,921,TMS 系统2压比过低,已映射,emu,921,System 2 pressure ratio too low,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点921；来源tms点21（故障代码2）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,922,TMS 系统1泄露故障,已映射,emu,922,System 1 refrigerant leakage fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点922；来源tms点21（故障代码2）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,923,TMS 系统2泄露故障,已映射,emu,923,System 2 refrigerant leakage fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码2,,,EMU告警点923；来源tms点21（故障代码2）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,924,TMS 压缩机1过流保护,已映射,emu,924,Compressor 1 overcurrent protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点924；来源tms点22（故障代码3）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,925,TMS 压缩机2过流保护,已映射,emu,925,Compressor 2 overcurrent protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点925；来源tms点22（故障代码3）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,926,TMS 压缩机1驱动过温保护,已映射,emu,926,Compressor 1 drive over-temperature protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点926；来源tms点22（故障代码3）bit2；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,927,TMS 压缩机2驱动过温保护,已映射,emu,927,Compressor 2 drive over-temperature protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点927；来源tms点22（故障代码3）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,928,TMS 水泵驱动过流保护,已映射,emu,928,Water pump drive overcurrent protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点928；来源tms点22（故障代码3）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,929,TMS 水泵驱动过温保护,已映射,emu,929,Water pump drive over-temperature protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点929；来源tms点22（故障代码3）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,930,TMS 出水温度过低保护,已映射,emu,930,Outlet water temperature too low protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点930；来源tms点22（故障代码3）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,931,TMS 水压过低保护,已映射,emu,931,Water pressure too low protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点931；来源tms点22（故障代码3）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,932,TMS 水压过高保护,已映射,emu,932,Water pressure too high protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点932；来源tms点22（故障代码3）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,933,TMS 水温差过高保护,已映射,emu,933,Water temperature differential too high protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点933；来源tms点22（故障代码3）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,934,TMS 水压差过小/滤网堵塞,已映射,emu,934,Water pressure differential too low / filter clogged,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点934；来源tms点22（故障代码3）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,935,TMS 水箱液位过低,已映射,emu,935,Water tank level too low,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点935；来源tms点22（故障代码3）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,936,TMS PTC过载保护,已映射,emu,936,PTC overload protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点936；来源tms点22（故障代码3）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,937,TMS 风机1故障,已映射,emu,937,Fan 1 fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点937；来源tms点22（故障代码3）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,938,TMS 风机2故障,已映射,emu,938,Fan 2 fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点938；来源tms点22（故障代码3）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,939,TMS 风机3故障/风机3驱动故障（系统2）,已映射,emu,939,Fan 3 fault / Fan 3 drive fault (System 2),./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码3,,,EMU告警点939；来源tms点22（故障代码3）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,940,TMS 风机4驱动故障（系统2）,已映射,emu,940,Fan 4 drive fault (System 2),./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点940；来源tms点23（故障代码4）bit0；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,941,TMS 内存（E2）错误,已映射,emu,941,Memory (E2) error,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点941；来源tms点23（故障代码4）bit1；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,942,TMS 水泵驱动离线,已映射,emu,942,Water pump drive offline,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点942；来源tms点23（故障代码4）bit3；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,943,TMS 压缩机1驱动离线,已映射,emu,943,Compressor 1 drive offline,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点943；来源tms点23（故障代码4）bit4；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,944,TMS 压缩机2驱动离线,已映射,emu,944,Compressor 2 drive offline,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点944；来源tms点23（故障代码4）bit5；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,945,TMS 压缩机1驱动故障,已映射,emu,945,Compressor 1 drive fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点945；来源tms点23（故障代码4）bit6；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,946,TMS 压缩机2驱动故障,已映射,emu,946,Compressor 2 drive fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点946；来源tms点23（故障代码4）bit7；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,947,TMS 风机1驱动离线,已映射,emu,947,Fan 1 drive offline,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点947；来源tms点23（故障代码4）bit8；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,948,TMS 风机2驱动离线,已映射,emu,948,Fan 2 drive offline,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点948；来源tms点23（故障代码4）bit9；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,949,TMS 风机1驱动故障,已映射,emu,949,Fan 1 drive fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点949；来源tms点23（故障代码4）bit10；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,950,TMS 风机2驱动故障,已映射,emu,950,Fan 2 drive fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点950；来源tms点23（故障代码4）bit11；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,951,TMS 上位机离线故障,已映射,emu,951,Host computer offline fault,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点951；来源tms点23（故障代码4）bit12；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,952,TMS 水温过高保护,已映射,emu,952,Water temperature too high protection,./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点952；来源tms点23（故障代码4）bit13；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,953,TMS 风机3驱动离线（系统2）,已映射,emu,953,Fan 3 drive offline (System 2),./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点953；来源tms点23（故障代码4）bit14；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
+遥信,954,TMS 风机4驱动离线（系统2）,已映射,emu,954,Fan 4 drive offline (System 2),./config/液冷机组/水冷机组_埃森特.xlsx,遥测,故障代码4,,,EMU告警点954；来源tms点23（故障代码4）bit15；告警等级2；0正常/1告警；按完整设备配置的EMU展开顺序编号
