@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node tests/interactions.cjs"
   },
   "dependencies": {
     "monaco-editor": "^0.57.0",

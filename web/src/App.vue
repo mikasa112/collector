@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, clearToken, loggedIn, login, setToken } from './api'
 import FieldBinding from './components/FieldBinding.vue'
 import Monitor from './components/Monitor.vue'
 import ScriptEditor from './components/ScriptEditor.vue'
 import SystemPanel from './components/SystemPanel.vue'
 
+import InteractionHost from './components/InteractionHost.vue'
+import { hasPendingWork, mayLeave } from './composables/interaction'
+
 const tab = ref<'monitor' | 'system' | 'scripts' | 'fields'>('monitor')
 
 const username = ref('')
 const password = ref('')
 const loginError = ref('')
+const loggingIn = ref(false)
 
 async function doLogin() {
+  if (loggingIn.value) return
+  loggingIn.value = true
   loginError.value = ''
   try {
     const token = await login(username.value, password.value)
@@ -20,20 +26,34 @@ async function doLogin() {
     password.value = ''
   } catch (err) {
     loginError.value = err instanceof ApiError ? err.message : '登录失败'
+  } finally {
+    loggingIn.value = false
   }
 }
 
-function doLogout() {
-  clearToken()
+async function doLogout() {
+  if (await mayLeave()) clearToken()
 }
+async function switchTab(next: typeof tab.value) {
+  if (next !== tab.value && await mayLeave()) tab.value = next
+}
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (hasPendingWork()) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
 </script>
 
 <template>
+  <InteractionHost />
   <form v-if="!loggedIn" class="login-page" @submit.prevent="doLogin">
     <h1>后台</h1>
     <input v-model="username" type="text" placeholder="用户名" autocomplete="username" />
     <input v-model="password" type="password" placeholder="密码" autocomplete="current-password" />
-    <button type="submit">登录</button>
+    <button class="btn btn-primary" type="submit" :disabled="loggingIn">{{ loggingIn ? '登录中…' : '登录' }}</button>
     <p v-if="loginError" class="error">{{ loginError }}</p>
   </form>
 
@@ -41,12 +61,12 @@ function doLogout() {
     <div class="topbar">
       <h1>后台</h1>
       <div class="tabs">
-        <button :class="{ active: tab === 'monitor' }" @click="tab = 'monitor'">点位监控</button>
-        <button :class="{ active: tab === 'system' }" @click="tab = 'system'">系统管理</button>
-        <button :class="{ active: tab === 'scripts' }" @click="tab = 'scripts'">脚本管理</button>
-        <button :class="{ active: tab === 'fields' }" @click="tab = 'fields'">字段映射</button>
+        <button class="btn" :class="{ active: tab === 'monitor' }" @click="switchTab('monitor')">点位监控</button>
+        <button class="btn" :class="{ active: tab === 'system' }" @click="switchTab('system')">系统管理</button>
+        <button class="btn" :class="{ active: tab === 'scripts' }" @click="switchTab('scripts')">脚本管理</button>
+        <button class="btn" :class="{ active: tab === 'fields' }" @click="switchTab('fields')">字段映射</button>
       </div>
-      <button type="button" class="logout" @click="doLogout">退出登录</button>
+      <button type="button" class="btn" @click="doLogout">退出登录</button>
     </div>
     <Monitor v-if="tab === 'monitor'" />
     <SystemPanel v-else-if="tab === 'system'" />
@@ -79,23 +99,13 @@ function doLogout() {
   text-shadow: 0 0 12px var(--accent-glow);
 }
 
-.login-page input,
-.login-page button {
+.login-page input {
   font: inherit;
   padding: 9px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
-}
-
-.login-page button {
-  cursor: pointer;
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-dim);
-  font-weight: 600;
-  letter-spacing: 0.05em;
 }
 
 .error {
@@ -130,39 +140,4 @@ function doLogout() {
   flex: 1;
 }
 
-.tabs button {
-  font: inherit;
-  padding: 8px 16px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-alt);
-  color: var(--text-dim);
-  cursor: pointer;
-  letter-spacing: 0.02em;
-}
-
-.tabs button.active {
-  background: var(--accent-dim);
-  border-color: var(--accent);
-  color: var(--accent);
-  font-weight: 600;
-  box-shadow: 0 0 12px var(--accent-glow);
-}
-
-.logout {
-  font: inherit;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-alt);
-  color: var(--text-dim);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.logout:hover {
-  color: var(--warn);
-  border-color: var(--warn);
-  box-shadow: 0 0 10px var(--warn-glow);
-}
 </style>

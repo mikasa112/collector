@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import {
   ApiError,
   getConfig,
@@ -11,10 +11,20 @@ import {
   type BackupInfo,
 } from '../api'
 
+import { confirmAction, mayLeave, notifySuccess, reloadAfterRestart, useEditorGuard } from '../composables/interaction'
+
 const configText = ref('')
 const configError = ref('')
 const configSaving = ref(false)
 const configLoaded = ref(false)
+const savedSnapshot = ref('')
+const restoring = ref(false)
+const busy = computed(() => configSaving.value || restarting.value || restoring.value)
+function snapshot() {
+  if (viewMode.value === 'form' && configObj.value) return JSON.stringify(buildSaveObject())
+  try { return JSON.stringify(JSON.parse(configText.value)) } catch { return configText.value }
+}
+const dirty = computed(() => configLoaded.value && snapshot() !== savedSnapshot.value)
 const viewMode = ref<'form' | 'json'>('form')
 
 interface DeviceForm {
@@ -130,9 +140,9 @@ function addDevice() {
   deviceList.value.push(toDeviceForm(id, { id }))
 }
 
-function removeDevice(index: number) {
+async function removeDevice(index: number) {
   const dev = deviceList.value[index]
-  if (!confirm(`确认删除设备 ${dev.id}？`)) return
+  if (!await confirmAction(`确认从配置中删除设备 ${dev.id}？保存配置后生效。`, '确认删除', '删除设备')) return
   deviceList.value.splice(index, 1)
 }
 
@@ -262,7 +272,7 @@ function switchToForm() {
     parseError.value = ''
     viewMode.value = 'form'
   } catch (err) {
-    alert('当前 JSON 内容不合法，无法切换到表单模式，请先修正格式')
+    configError.value = '当前 JSON 内容不合法，无法切换到表单模式，请先修正格式'
   }
 }
 
@@ -280,6 +290,7 @@ async function loadConfig() {
       parseError.value = '配置文件不是合法 JSON，已切换为原始 JSON 模式'
       viewMode.value = 'json'
     }
+    savedSnapshot.value = snapshot()
   } catch (err) {
     configError.value = err instanceof ApiError ? err.message : '加载配置失败'
   }
@@ -294,22 +305,32 @@ async function loadBackups() {
   }
 }
 
-async function saveConfig() {
+async function saveConfig(): Promise<boolean> {
+  if (busy.value || !configLoaded.value) return false
   configError.value = ''
   if (viewMode.value === 'form') {
     const idError = validateDeviceIds()
     if (idError) {
       configError.value = idError
-      return
+      return false
     }
     configText.value = JSON.stringify(buildSaveObject(), null, 2)
   }
+  try { JSON.parse(configText.value) } catch {
+    configError.value = '配置 JSON 格式不正确，请修正后保存'
+    return false
+  }
+  const submittedSnapshot = snapshot()
   configSaving.value = true
   try {
     await putConfig(configText.value)
+    savedSnapshot.value = submittedSnapshot
+    notifySuccess('配置已保存')
     await loadBackups()
+    return true
   } catch (err) {
     configError.value = err instanceof ApiError ? err.message : '保存失败'
+    return false
   } finally {
     configSaving.value = false
   }
@@ -331,10 +352,14 @@ function stopPolling() {
 }
 
 async function doRestart() {
-  if (!confirm('确认重启采集服务？重启期间设备会短暂断线。')) return
+  if (busy.value || !await mayLeave()) return
+  if (!await confirmAction('重启期间设备会短暂断线，确认重启采集服务？', '确认重启', '重启采集服务')) return
+  restarting.value = true
+  restartMessage.value = '正在触发重启…'
   try {
     await restart()
   } catch (err) {
+    restarting.value = false
     restartMessage.value = err instanceof ApiError ? `触发重启失败: ${err.message}` : '触发重启失败'
     return
   }
@@ -349,7 +374,7 @@ async function doRestart() {
       if (status.active_state === 'active') {
         stopPolling()
         restartMessage.value = '服务已恢复，正在刷新…'
-        location.reload()
+        reloadAfterRestart()
         return
       }
     } catch {
@@ -364,15 +389,22 @@ async function doRestart() {
 }
 
 async function doRestore(name: string) {
-  if (!confirm(`确认回滚到备份 ${name}？当前配置会被覆盖（但会先自动备份）。`)) return
+  if (busy.value) return
+  if (!await confirmAction(`确认回滚到备份 ${name}？当前配置会先自动备份，再被覆盖；页面未保存的修改会被丢弃。`, '确认回滚', '回滚配置')) return
+  restoring.value = true
   backupError.value = ''
   try {
     await restoreBackup(name)
     await Promise.all([loadConfig(), loadBackups()])
+    notifySuccess('配置已回滚')
   } catch (err) {
     backupError.value = err instanceof ApiError ? err.message : '回滚失败'
+  } finally {
+    restoring.value = false
   }
 }
+
+useEditorGuard({ dirty, busy, save: saveConfig })
 
 onMounted(() => {
   loadConfig()
@@ -384,12 +416,13 @@ onBeforeUnmount(stopPolling)
 
 <template>
   <div class="panel">
+    <fieldset class="operation-group" :disabled="busy" :aria-busy="busy">
     <section class="config">
         <div class="config-header">
-          <h2>配置编辑</h2>
+          <h2>配置编辑 <span v-if="dirty" class="unsaved">未保存</span></h2>
           <div class="mode-toggle">
-            <button type="button" :class="{ active: viewMode === 'form' }" @click="switchToForm">表单模式</button>
-            <button type="button" :class="{ active: viewMode === 'json' }" @click="switchToJson">原始 JSON</button>
+            <button class="btn" type="button" :class="{ active: viewMode === 'form' }" @click="switchToForm">表单模式</button>
+            <button class="btn" type="button" :class="{ active: viewMode === 'json' }" @click="switchToJson">原始 JSON</button>
           </div>
         </div>
         <p v-if="configError" class="error">{{ configError }}</p>
@@ -518,13 +551,13 @@ onBeforeUnmount(stopPolling)
           <div class="card">
             <div class="config-header">
               <h3>设备列表</h3>
-              <button type="button" @click="addDevice">+ 添加设备</button>
+              <button class="btn btn-primary" type="button" @click="addDevice">+ 添加设备</button>
             </div>
 
             <div v-for="(dev, index) in deviceList" :key="index" class="device-card">
               <div class="config-header">
                 <span class="device-title">设备 {{ index + 1 }}</span>
-                <button type="button" @click="removeDevice(index)">删除</button>
+                <button class="btn btn-danger" type="button" @click="removeDevice(index)">删除</button>
               </div>
               <div class="grid-2">
                 <label class="field">
@@ -657,8 +690,8 @@ onBeforeUnmount(stopPolling)
         ></textarea>
 
         <div class="actions">
-          <button :disabled="configSaving || !configLoaded" @click="saveConfig">保存配置</button>
-          <button :disabled="restarting" @click="doRestart">重启采集服务</button>
+          <button class="btn btn-primary" :disabled="configSaving || !configLoaded" @click="saveConfig">{{ configSaving ? '保存中…' : '保存配置' }}</button>
+          <button class="btn btn-danger" :disabled="restarting" @click="doRestart">{{ restarting ? '重启中…' : '重启采集服务' }}</button>
         </div>
         <p v-if="restartMessage">{{ restartMessage }}</p>
       </section>
@@ -680,7 +713,7 @@ onBeforeUnmount(stopPolling)
               <td class="mono">{{ b.name }}</td>
               <td>{{ b.created_at }}</td>
               <td>{{ b.size }} B</td>
-              <td><button @click="doRestore(b.name)">回滚</button></td>
+              <td><button class="btn btn-danger" @click="doRestore(b.name)">{{ restoring ? '回滚中…' : '回滚' }}</button></td>
             </tr>
             <tr v-if="backups.length === 0">
               <td colspan="4" class="empty">暂无备份</td>
@@ -688,6 +721,7 @@ onBeforeUnmount(stopPolling)
           </tbody>
         </table>
       </section>
+    </fieldset>
   </div>
 </template>
 
@@ -716,8 +750,7 @@ h3 {
 
 input,
 textarea,
-select,
-button {
+select {
   font: inherit;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -735,17 +768,6 @@ textarea {
 .mono {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 13px;
-}
-
-button {
-  cursor: pointer;
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .actions {
@@ -799,17 +821,6 @@ tbody tr:hover {
 .mode-toggle {
   display: flex;
   gap: 6px;
-}
-
-.mode-toggle button {
-  padding: 6px 12px;
-  font-size: 13px;
-}
-
-.mode-toggle button.active {
-  background: var(--accent-dim);
-  color: var(--accent);
-  box-shadow: 0 0 12px var(--accent-glow);
 }
 
 .form-view {

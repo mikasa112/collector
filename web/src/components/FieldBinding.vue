@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   ApiError,
   isAdmin,
@@ -11,6 +11,10 @@ import {
   type PointKind,
 } from '../api'
 
+import { confirmAction, mayLeave, notifySuccess, useEditorGuard } from '../composables/interaction'
+
+const editDialog = ref<HTMLDialogElement | null>(null)
+const originalForm = ref('')
 const bindings = ref<FieldBindingView[]>([])
 const devices = ref<string[]>([])
 const listError = ref('')
@@ -63,10 +67,12 @@ async function loadDevices() {
   }
 }
 
-function startEdit(row: FieldBindingView) {
+async function startEdit(row: FieldBindingView) {
+  if (!await mayLeave()) return
   formError.value = ''
   editingKey.value = row.field_key
   form.value = { dev_id: row.dev_id, point_kind: row.point_kind, point_value: row.point_value }
+  originalForm.value = JSON.stringify(form.value)
 }
 
 function cancelEdit() {
@@ -74,21 +80,22 @@ function cancelEdit() {
   formError.value = ''
 }
 
-async function saveEdit() {
+async function saveEdit(): Promise<boolean> {
+  if (saving.value || resettingKey.value) return false
   const row = editingRow.value
-  if (!row) return
+  if (!row) return false
   formError.value = ''
   if (!form.value.dev_id.trim()) {
     formError.value = '设备标识不能为空'
-    return
+    return false
   }
   if (!form.value.point_value.trim()) {
     formError.value = '点位取值不能为空'
-    return
+    return false
   }
   if (form.value.point_kind === 'Id' && !/^\d+$/.test(form.value.point_value.trim())) {
     formError.value = 'point_kind 为点位ID时，取值必须是合法的数字'
-    return
+    return false
   }
   saving.value = true
   try {
@@ -99,20 +106,25 @@ async function saveEdit() {
       point_value: form.value.point_value.trim(),
     })
     editingKey.value = ''
+    notifySuccess('字段映射已保存')
     await loadBindings()
+    return true
   } catch (err) {
     formError.value = err instanceof ApiError ? err.message : '保存绑定失败'
+    return false
   } finally {
     saving.value = false
   }
 }
 
 async function doReset(row: FieldBindingView) {
-  if (!confirm(`确认将字段「${row.name}」重置为代码默认绑定？`)) return
+  if (saving.value || resettingKey.value) return
+  if (!await confirmAction(`确认将字段「${row.name}」重置为代码默认绑定？`, '确认重置', '重置字段映射')) return
   listError.value = ''
   resettingKey.value = row.field_key
   try {
     await resetFieldBinding(row.field_key)
+    notifySuccess('字段映射已重置')
     if (editingKey.value === row.field_key) editingKey.value = ''
     await loadBindings()
   } catch (err) {
@@ -121,6 +133,19 @@ async function doReset(row: FieldBindingView) {
     resettingKey.value = ''
   }
 }
+
+const dirty = computed(() => !!editingKey.value && JSON.stringify(form.value) !== originalForm.value)
+const busy = computed(() => saving.value || !!resettingKey.value)
+useEditorGuard({ dirty, busy, save: saveEdit })
+async function requestCancel() {
+  if (await mayLeave()) cancelEdit()
+}
+watch(editingKey, async (key) => {
+  if (key) {
+    await nextTick()
+    editDialog.value?.showModal()
+  } else editDialog.value?.close()
+})
 
 onMounted(() => {
   loadBindings()
@@ -133,7 +158,7 @@ onMounted(() => {
     <section class="card">
       <div class="card-header">
         <h2>字段元模型映射</h2>
-        <button type="button" :disabled="listLoading" @click="loadBindings">刷新</button>
+        <button class="btn" type="button" :disabled="listLoading" @click="loadBindings">刷新</button>
       </div>
       <p class="hint">策略代码中的逻辑字段（如 SOC）默认绑定到内置的设备点位，此处可覆盖为其它点位，保存后立即生效、无需重启。</p>
       <p v-if="listError" class="error">{{ listError }}</p>
@@ -165,41 +190,14 @@ onMounted(() => {
               </td>
               <td>{{ row.updated_by ?? '-' }}</td>
               <td v-if="isAdmin()" class="ops">
-                <button type="button" @click="startEdit(row)">编辑</button>
-                <button
+                <button class="btn" type="button" @click="startEdit(row)">编辑</button>
+                <button class="btn btn-danger"
                   type="button"
-                  :disabled="!row.is_override || resettingKey === row.field_key"
+                  :disabled="!row.is_override || busy"
                   @click="doReset(row)"
                 >
-                  重置
+                  {{ resettingKey === row.field_key ? '重置中…' : '重置' }}
                 </button>
-              </td>
-            </tr>
-            <tr v-if="editingKey === row.field_key" class="edit-row">
-              <td colspan="6">
-                <div class="edit-form">
-                  <label class="field">
-                    <span>设备标识</span>
-                    <input v-model="form.dev_id" type="text" class="mono" list="field-binding-devices" />
-                  </label>
-                  <label class="field">
-                    <span>点位引用方式</span>
-                    <select v-model="form.point_kind">
-                      <option v-for="k in pointKindOptions(row.direction)" :key="k.value" :value="k.value">
-                        {{ k.label }}
-                      </option>
-                    </select>
-                  </label>
-                  <label class="field">
-                    <span>点位取值</span>
-                    <input v-model="form.point_value" type="text" class="mono" />
-                  </label>
-                  <div class="edit-actions">
-                    <button type="button" :disabled="saving" @click="saveEdit">保存</button>
-                    <button type="button" :disabled="saving" @click="cancelEdit">取消</button>
-                  </div>
-                  <p v-if="formError" class="error">{{ formError }}</p>
-                </div>
               </td>
             </tr>
           </template>
@@ -208,6 +206,35 @@ onMounted(() => {
           </tr>
         </tbody>
       </table>
+      <dialog ref="editDialog" class="app-dialog binding-dialog" aria-labelledby="binding-title" @cancel.prevent="requestCancel">
+        <form v-if="editingRow" @submit.prevent="saveEdit">
+          <h2 id="binding-title">编辑字段映射</h2>
+          <p>{{ editingRow.name }} <span class="mono">{{ editingRow.field_key }}</span></p>
+          <fieldset class="operation-group edit-form" :disabled="saving" :aria-busy="saving">
+            <label class="field">
+              <span>设备标识</span>
+              <input autofocus v-model="form.dev_id" type="text" class="mono" list="field-binding-devices" />
+            </label>
+            <label class="field">
+              <span>点位引用方式</span>
+              <select v-model="form.point_kind">
+                <option v-for="k in pointKindOptions(editingRow.direction)" :key="k.value" :value="k.value">
+                  {{ k.label }}
+                </option>
+              </select>
+            </label>
+            <label class="field">
+              <span>点位取值</span>
+              <input v-model="form.point_value" type="text" class="mono" />
+            </label>
+            <div class="edit-actions">
+              <button class="btn btn-primary" type="submit" :disabled="saving">{{ saving ? '保存中…' : '保存' }}</button>
+              <button class="btn" type="button" :disabled="saving" @click="requestCancel">取消</button>
+            </div>
+            <p v-if="formError" class="error" role="alert">{{ formError }}</p>
+          </fieldset>
+        </form>
+      </dialog>
       <datalist id="field-binding-devices">
         <option v-for="dev in devices" :key="dev" :value="dev" />
       </datalist>
@@ -252,8 +279,7 @@ h2 {
 }
 
 input,
-select,
-button {
+select {
   font: inherit;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -269,17 +295,6 @@ button {
 
 .dim {
   color: var(--text-dim);
-}
-
-button {
-  cursor: pointer;
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .error {
@@ -324,11 +339,6 @@ tbody tr:not(.edit-row):hover {
   white-space: nowrap;
 }
 
-.ops button {
-  padding: 5px 10px;
-  font-size: 12px;
-}
-
 .badge {
   display: inline-block;
   padding: 2px 8px;
@@ -353,7 +363,7 @@ tbody tr:not(.edit-row):hover {
 
 .edit-form {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px 16px;
   align-items: end;
 }

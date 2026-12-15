@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import MonacoEditor from 'monaco-editor-vue3'
 import {
   ApiError,
@@ -10,6 +10,8 @@ import {
   saveScript,
   type ScriptEntry,
 } from '../api'
+
+import { confirmAction, mayLeave, notifySuccess, useEditorGuard } from '../composables/interaction'
 
 const scripts = ref<ScriptEntry[]>([])
 const treeError = ref('')
@@ -22,13 +24,17 @@ const isNewFile = ref(false)
 const fileError = ref('')
 const fileLoading = ref(false)
 const saving = ref(false)
+const deleting = ref(false)
+const busy = computed(() => saving.value || deleting.value)
+let fileRequest = 0
+onBeforeUnmount(() => { fileRequest += 1 })
 
 const newPathInput = ref('')
 
-const dirty = computed(() => selectedPath.value !== '' && content.value !== originalContent.value)
+const dirty = computed(() => selectedPath.value !== '' && (isNewFile.value || content.value !== originalContent.value))
 
 const editorOptions = computed(() => ({
-  readOnly: fileLoading.value,
+  readOnly: fileLoading.value || deleting.value,
   automaticLayout: true,
   minimap: { enabled: false },
   fontSize: 13,
@@ -59,23 +65,25 @@ function nameOf(path: string): string {
 
 async function openFile(entry: ScriptEntry) {
   if (entry.is_dir) return
-  if (dirty.value && !confirm('当前脚本有未保存的修改，确认放弃并切换？')) return
+  if (!await mayLeave()) return
+  const requestId = ++fileRequest
   fileError.value = ''
-  isNewFile.value = false
   fileLoading.value = true
   try {
     const text = await getScript(entry.path)
+    if (requestId !== fileRequest) return
+    isNewFile.value = false
     selectedPath.value = entry.path
     content.value = text
     originalContent.value = text
   } catch (err) {
-    fileError.value = err instanceof ApiError ? err.message : '加载脚本内容失败'
+    if (requestId === fileRequest) fileError.value = err instanceof ApiError ? err.message : '加载脚本内容失败'
   } finally {
-    fileLoading.value = false
+    if (requestId === fileRequest) fileLoading.value = false
   }
 }
 
-function startNewFile() {
+async function startNewFile() {
   const raw = newPathInput.value.trim()
   if (!raw) return
   const path = raw.endsWith('.lua') ? raw : `${raw}.lua`
@@ -83,6 +91,9 @@ function startNewFile() {
     fileError.value = `脚本已存在: ${path}`
     return
   }
+  if (!await mayLeave()) return
+  fileRequest += 1
+  fileLoading.value = false
   fileError.value = ''
   isNewFile.value = true
   selectedPath.value = path
@@ -91,40 +102,51 @@ function startNewFile() {
   newPathInput.value = ''
 }
 
-async function saveCurrent() {
-  if (!selectedPath.value) return
+async function saveCurrent(): Promise<boolean> {
+  if (!selectedPath.value || busy.value || fileLoading.value) return false
+  const path = selectedPath.value
+  const submitted = content.value
   fileError.value = ''
   saving.value = true
   try {
     if (isNewFile.value) {
-      await createScript(selectedPath.value, content.value)
+      await createScript(path, submitted)
       isNewFile.value = false
     } else {
-      await saveScript(selectedPath.value, content.value)
+      await saveScript(path, submitted)
     }
-    originalContent.value = content.value
+    originalContent.value = submitted
+    notifySuccess('脚本已保存')
     await loadTree()
+    return true
   } catch (err) {
     fileError.value = err instanceof ApiError ? err.message : '保存脚本失败'
+    return false
   } finally {
     saving.value = false
   }
 }
 
 async function deleteCurrent() {
-  if (!selectedPath.value || isNewFile.value) return
-  if (!confirm(`确认删除脚本 ${selectedPath.value}？此操作不可撤销。`)) return
+  if (!selectedPath.value || isNewFile.value || busy.value || fileLoading.value) return
+  if (!await confirmAction(`删除脚本 ${selectedPath.value} 后无法恢复，未保存的修改也会丢失。`, '确认删除', '删除脚本')) return
+  deleting.value = true
   fileError.value = ''
   try {
     await deleteScript(selectedPath.value)
     selectedPath.value = ''
     content.value = ''
     originalContent.value = ''
+    notifySuccess('脚本已删除')
     await loadTree()
   } catch (err) {
     fileError.value = err instanceof ApiError ? err.message : '删除脚本失败'
+  } finally {
+    deleting.value = false
   }
 }
+
+useEditorGuard({ dirty, busy, save: saveCurrent })
 
 onMounted(() => {
   loadTree()
@@ -137,7 +159,7 @@ onMounted(() => {
         <section class="tree-pane">
           <div class="tree-header">
             <h2>lua_scripts</h2>
-            <button type="button" :disabled="treeLoading" @click="loadTree">刷新</button>
+            <button class="btn" type="button" :disabled="treeLoading" @click="loadTree">刷新</button>
           </div>
           <p v-if="treeError" class="error">{{ treeError }}</p>
           <ul class="tree">
@@ -161,7 +183,7 @@ onMounted(() => {
               placeholder="新脚本路径，如 my_script.lua"
               @keyup.enter="startNewFile"
             />
-            <button type="button" @click="startNewFile">新建</button>
+            <button class="btn btn-primary" type="button" @click="startNewFile">新建</button>
           </div>
         </section>
 
@@ -182,8 +204,8 @@ onMounted(() => {
               :options="editorOptions"
             />
             <div class="actions">
-              <button :disabled="saving || (!dirty && !isNewFile)" @click="saveCurrent">保存</button>
-              <button :disabled="isNewFile" @click="deleteCurrent">删除</button>
+              <button class="btn btn-primary" :disabled="busy || fileLoading || !dirty" @click="saveCurrent">{{ saving ? '保存中…' : '保存' }}</button>
+              <button class="btn btn-danger" :disabled="isNewFile || busy || fileLoading" @click="deleteCurrent">{{ deleting ? '删除中…' : '删除' }}</button>
             </div>
           </template>
           <p v-else class="empty">从左侧选择一个脚本文件，或新建一个</p>
@@ -208,8 +230,7 @@ h2 {
 }
 
 input,
-textarea,
-button {
+textarea {
   font: inherit;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -221,17 +242,6 @@ button {
 .mono {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 13px;
-}
-
-button {
-  cursor: pointer;
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .error {
@@ -265,11 +275,6 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
-}
-
-.tree-header button {
-  padding: 4px 10px;
-  font-size: 12px;
 }
 
 .tree {
@@ -316,11 +321,6 @@ button:disabled {
   flex: 1;
   min-width: 0;
   padding: 6px 8px;
-  font-size: 12px;
-}
-
-.new-file button {
-  padding: 6px 10px;
   font-size: 12px;
 }
 

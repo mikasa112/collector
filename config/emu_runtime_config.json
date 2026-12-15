@@ -11,7 +11,7 @@
     "demand_limit": 100.0,
     "demand_hysteresis": 5.0
   },
-  "multi_pcs": {
+  "coordinator": {
     "soc_weight": false
   }
 }

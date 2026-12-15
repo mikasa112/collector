@@ -591,6 +591,20 @@ impl Coordinator {
         let active_p = p_target.is_some();
         let active_q = q_target.is_some();
 
+        // 设定点在首次下发前数据中心里没有，页面无法展示和修改；缺失时以 0 初始化
+        if center.read("emu", TOTAL_P_SET.id).is_none() {
+            center.ingest(
+                "emu",
+                vec![point(&TOTAL_P_SET, "总有功设定", Val::F64(0.0), Some("kW"))],
+            );
+        }
+        if center.read("emu", TOTAL_Q_SET.id).is_none() {
+            center.ingest(
+                "emu",
+                vec![point(&TOTAL_Q_SET, "总无功设定", Val::F64(0.0), Some("kvar"))],
+            );
+        }
+
         center.ingest(
             "emu",
             vec![

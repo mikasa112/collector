@@ -234,3 +234,18 @@ export function resetFieldBinding(fieldKey: string): Promise<void> {
     method: 'DELETE',
   })
 }
+
+export interface SetPointParam {
+  dev_id: string
+  point_id: number
+  value: number | number[]
+}
+
+// 对应后端 POST /v1/data/set（需要 admin 角色），value 为数字或数字数组
+export function setPoints(points: SetPointParam[]): Promise<void> {
+  return request<void>('/v1/data/set', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ points }),
+  })
+}
