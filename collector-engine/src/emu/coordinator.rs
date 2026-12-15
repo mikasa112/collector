@@ -273,6 +273,31 @@ pub fn plan_sends(
     sends
 }
 
+const UNMET_WARN_INTERVAL: Duration = Duration::from_secs(30);
+
+/// 持续缺额定期提醒，恢复后重新出现立即告警。有功、无功各自计时。
+#[derive(Default)]
+struct UnmetWarning {
+    last: Option<Instant>,
+}
+
+impl UnmetWarning {
+    fn should_warn(&mut self, unmet: f64, deadband: f64, now: Instant) -> bool {
+        if !(unmet.abs() > deadband) {
+            self.last = None;
+            return false;
+        }
+        if self
+            .last
+            .is_none_or(|last| now.duration_since(last) >= UNMET_WARN_INTERVAL)
+        {
+            self.last = Some(now);
+            return true;
+        }
+        false
+    }
+}
+
 struct Inner {
     p_target: Option<f64>,
     q_target: Option<f64>,
@@ -280,6 +305,8 @@ struct Inner {
     last_avail: Vec<bool>,
     last_sent_p: Vec<Option<f64>>,
     last_sent_q: Vec<Option<f64>>,
+    p_unmet_warning: UnmetWarning,
+    q_unmet_warning: UnmetWarning,
     lost_since: Option<Instant>,
     timed_out: bool,
 }
@@ -366,6 +393,8 @@ impl Coordinator {
                 last_avail: vec![false; n],
                 last_sent_p: vec![None; n],
                 last_sent_q: vec![None; n],
+                p_unmet_warning: UnmetWarning::default(),
+                q_unmet_warning: UnmetWarning::default(),
                 lost_since: None,
                 timed_out: false,
             }),
@@ -601,7 +630,12 @@ impl Coordinator {
         if center.read("emu", TOTAL_Q_SET.id).is_none() {
             center.ingest(
                 "emu",
-                vec![point(&TOTAL_Q_SET, "总无功设定", Val::F64(0.0), Some("kvar"))],
+                vec![point(
+                    &TOTAL_Q_SET,
+                    "总无功设定",
+                    Val::F64(0.0),
+                    Some("kvar"),
+                )],
             );
         }
 
@@ -666,10 +700,22 @@ impl Coordinator {
                 ),
             ],
         );
-        if p_unmet.abs() > self.p_deadband {
+        let (warn_p, warn_q) = {
+            let mut inner = self.inner.lock();
+            let now = Instant::now();
+            (
+                inner
+                    .p_unmet_warning
+                    .should_warn(p_unmet, self.p_deadband, now),
+                inner
+                    .q_unmet_warning
+                    .should_warn(q_unmet, self.q_deadband, now),
+            )
+        };
+        if warn_p {
             tracing::warn!("[协调控制] 总有功有 {p_unmet:.1}kW 无法满足(可用 {available} 台)");
         }
-        if q_unmet.abs() > self.q_deadband {
+        if warn_q {
             tracing::warn!("[协调控制] 总无功有 {q_unmet:.1}kvar 无法满足(可用 {available} 台)");
         }
 
@@ -801,6 +847,27 @@ impl DataDriven for Coordinator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unmet_warning_throttles_until_recovery() {
+        let mut warning = UnmetWarning::default();
+        let now = Instant::now();
+        assert!(!warning.should_warn(0.0, 1.0, now));
+        assert!(warning.should_warn(-50.0, 1.0, now));
+        // 每 500ms 重算且缺额变化也不会刷屏。
+        for tick in 1..60 {
+            assert!(!warning.should_warn(
+                -50.0 - tick as f64,
+                1.0,
+                now + Duration::from_millis(tick * 500)
+            ));
+        }
+        assert!(warning.should_warn(-50.0, 1.0, now + UNMET_WARN_INTERVAL));
+        assert!(!warning.should_warn(-50.0, 1.0, now + UNMET_WARN_INTERVAL));
+        // 回到死区内重置，新的缺额立即告警。
+        assert!(!warning.should_warn(1.0, 1.0, now + UNMET_WARN_INTERVAL));
+        assert!(warning.should_warn(50.0, 1.0, now + UNMET_WARN_INTERVAL));
+    }
 
     fn params(positive_is_discharge: bool, protect: bool, weight: bool) -> AllocParams {
         AllocParams {
