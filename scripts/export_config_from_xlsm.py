@@ -469,6 +469,12 @@ def parse_coordinator_members(rows: list[dict[str, str]]) -> list[dict[str, Any]
             )
         if soc_point is not None:
             member["soc"] = {"dev": soc_dev, "point": soc_point}
+        grid_point = _int_cell(row, "grid_mode_point", where, False)
+        grid_dev = row.get("grid_mode_dev", "").strip()
+        if grid_point is None and grid_dev:
+            raise ValueError(f"{where}: 填了 grid_mode_dev 就必须填 grid_mode_point")
+        if grid_point is not None:
+            member["grid_mode"] = {"dev": grid_dev or dev, "point": grid_point}
         for name in COORDINATOR_MEMBER_SIGNS:
             text = row.get(name, "").strip()
             if text:

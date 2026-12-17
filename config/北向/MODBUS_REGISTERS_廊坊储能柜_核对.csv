@@ -1,7 +1,8 @@
 ﻿协议表,北向地址,协议名称,处理,设备,点号,键,来源文件,来源表,来源点名,协议单位,来源单位,核对说明
 遥测,100,EMU充放电状态,已映射,emu,1,operation_mode,collector-engine/src/emu/mod.rs,内置点位,EMU充放电状态,,,"枚举：0：静置
 1：充电中
-2：放电中"
+2：放电中
+255：未知（协调控制数据不完整或快照过期）"
 遥测,101,EMU充放电许可,已映射,emu,2,permission,collector-engine/src/emu/mod.rs,内置点位,EMU充放电许可,,,"枚举：0：正常
 1：禁充
 2：禁放

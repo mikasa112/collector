@@ -203,10 +203,12 @@ pub struct CoordinatorMember {
     /// 故障状态点位，非 0 或读不到视为故障；不填则不判断故障
     #[serde(default)]
     pub fault: Option<PointAddr>,
-    /// SOC 点位，可来自 BCU，也可来自该成员自己上送的 BMS SOC；不填则不参与 SOC 许可与 SOC 加权，
-    /// 只按 `rated_kw`/`rated_kva` 分配，其余成员的 SOC 分配不受影响
+    /// SOC 点位，可来自 BCU 或成员自身；开启 SOC 保护/加权时，缺失有效 SOC 的成员不参与有功分配。
     #[serde(default)]
     pub soc: Option<PointAddr>,
+    /// 并离网状态：0停机、1并网、2离网、3冲突、255未知；缺省为未知
+    #[serde(default)]
+    pub grid_mode: Option<PointAddr>,
     /// `p_set` 点位是否正放负充；不填则沿用 `CoordinatorProgram::positive_is_discharge`
     #[serde(default)]
     pub p_set_positive_is_discharge: Option<bool>,

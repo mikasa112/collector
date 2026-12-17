@@ -16,6 +16,8 @@ pub enum OperationMode {
     Charging = 1,
     //放电中
     Discharging = 2,
+    //未知
+    Unknown = 255,
 }
 
 impl TryFrom<u8> for OperationMode {
@@ -26,6 +28,7 @@ impl TryFrom<u8> for OperationMode {
             0 => Ok(OperationMode::Standby),
             1 => Ok(OperationMode::Charging),
             2 => Ok(OperationMode::Discharging),
+            255 => Ok(OperationMode::Unknown),
             _ => Err(RuntimeEmuError::EmuPermissionError),
         }
     }
@@ -348,6 +351,8 @@ pub struct RuntimeEmu {
     #[serde(skip)]
     health: AtomicU8,
     #[serde(skip)]
+    local_health: AtomicU8,
+    #[serde(skip)]
     run_mode: AtomicU8,
     #[serde(skip)]
     control_source: AtomicU8,
@@ -418,6 +423,7 @@ impl RuntimeEmu {
             permission: AtomicU8::new(3),
             operation_mode: AtomicU8::new(0),
             health: AtomicU8::new(2),
+            local_health: AtomicU8::new(2),
             run_mode: AtomicU8::new(1),
             control_source: AtomicU8::new(0),
             dispatch_gate: AtomicBool::new(false),
@@ -491,6 +497,14 @@ impl RuntimeEmu {
     pub fn allow_api_dispatch(&self) -> bool {
         !self.dispatch_gate.load(Relaxed)
             || matches!(self.control_source(), Ok(ControlSource::Local))
+    }
+
+    pub fn local_health(&self) -> HealthStatus {
+        HealthStatus::try_from(self.local_health.load(Relaxed)).unwrap_or(HealthStatus::Alarm)
+    }
+
+    pub fn set_local_health(&self, health: HealthStatus) {
+        self.local_health.store(health as u8, Relaxed);
     }
 
     pub fn health(&self) -> Result<HealthStatus, RuntimeEmuError> {

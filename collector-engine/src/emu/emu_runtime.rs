@@ -24,13 +24,19 @@ pub struct EmuRuntime {
     soc_protect: bool,
     /// 协调控制模式：许可由协调控制按成员汇总，这里不再用单个 SOC 判断，也不主动下发 0
     coordinator: bool,
+    snapshot: super::coordinator::SharedSnapshot,
 }
 
 impl EmuRuntime {
-    pub fn new(soc_protect: bool, coordinator: bool) -> Self {
+    pub fn new(
+        soc_protect: bool,
+        coordinator: bool,
+        snapshot: super::coordinator::SharedSnapshot,
+    ) -> Self {
         Self {
             soc_protect,
             coordinator,
+            snapshot,
         }
     }
 }
@@ -54,6 +60,63 @@ impl Strategy for EmuRuntime {
 
     async fn on_tick(&mut self) -> Result<(), StrategyError> {
         let center = data_center();
+        let runtime = get_runtime().await?;
+        if self.coordinator {
+            let (s, per, h, grid) = {
+                let snapshot = self.snapshot.lock();
+                let ttl = Duration::from_millis(
+                    collector_core::config::config_provider::config_provider()
+                        .program()
+                        .emu
+                        .coordinator
+                        .tick_ms
+                        .max(1)
+                        .saturating_mul(3)
+                        .max(3000),
+                );
+                match snapshot.as_ref().filter(|s| s.at.elapsed() <= ttl) {
+                    Some(s) => (s.operation, s.permission, s.health, s.grid),
+                    None => (
+                        OperationMode::Unknown,
+                        EmuPermission::TotalStop,
+                        collector_core::runtime::emu::HealthStatus::Alarm,
+                        255,
+                    ),
+                }
+            };
+            let h = collector_core::runtime::emu::HealthStatus::try_from(
+                (h as u8).max(runtime.emu_runtime.local_health() as u8),
+            )
+            .unwrap();
+            runtime.emu_runtime.set_operation_mode(s);
+            runtime.emu_runtime.set_permission(per);
+            runtime.emu_runtime.set_health(h);
+            let rm = if runtime.planned_curve.get_planned_curve_enable() {
+                RunMode::PlanAuto
+            } else {
+                RunMode::TotalPower
+            };
+            runtime.emu_runtime.set_run_mode(rm);
+            center.ingest(
+                "emu",
+                vec![
+                    operation_mode(s as u8),
+                    permission(per as u8),
+                    health_status(h as u8),
+                    grid_mode(grid),
+                    charge_soc_limit(runtime.emu_runtime.soc_protect.charge_limit()),
+                    discharge_soc_limit(runtime.emu_runtime.soc_protect.discharge_limit()),
+                    run_mode(rm as u8),
+                    control_source(
+                        runtime
+                            .emu_runtime
+                            .control_source()
+                            .unwrap_or(ControlSource::Local) as u8,
+                    ),
+                ],
+            );
+            return Ok(());
+        }
         let state = field_registry().read("bcu_comm_status")?;
         let soc = field_registry()
             .read("soc")?
@@ -71,16 +134,10 @@ impl Strategy for EmuRuntime {
             2 => OperationMode::Charging,
             _ => OperationMode::Standby,
         };
-        let runtime = get_runtime().await?;
         runtime.emu_runtime.set_operation_mode(s);
         let charge_limit = runtime.emu_runtime.soc_protect.charge_limit();
         let discharge_limit = runtime.emu_runtime.soc_protect.discharge_limit();
-        let per = if self.coordinator {
-            runtime
-                .emu_runtime
-                .permission()
-                .unwrap_or(EmuPermission::TotalStop)
-        } else if !self.soc_protect {
+        let per = if !self.soc_protect {
             EmuPermission::Normal
         } else if soc >= charge_limit {
             if bcu_current < 0.0 {
@@ -102,10 +159,8 @@ impl Strategy for EmuRuntime {
             EmuPermission::Normal
         };
         runtime.emu_runtime.set_permission(per);
-        let h = runtime
-            .emu_runtime
-            .health()
-            .unwrap_or(collector_core::runtime::emu::HealthStatus::Alarm);
+        let h = runtime.emu_runtime.local_health();
+        runtime.emu_runtime.set_health(h);
         //运行模式与计划曲线使能双向联动，以使能（持久化）为准：开启即计划自动，关闭即总功率
         let rm = if runtime.planned_curve.get_planned_curve_enable() {
             RunMode::PlanAuto
@@ -212,7 +267,7 @@ fn operation_mode(data: u8) -> DataPoint {
         value: Val::U8(data),
         translator: None,
         bits: None,
-        words: None,
+        words: Some(operation_words()),
         unit: None,
         level: None,
     }
@@ -310,8 +365,30 @@ fn grid_mode(data: u8) -> DataPoint {
         value: Val::U8(data),
         translator: None,
         bits: None,
-        words: None,
+        words: Some(grid_words()),
         unit: None,
         level: None,
     }
+}
+
+fn operation_words() -> std::sync::Arc<collector_core::core::point::Words> {
+    static WORDS: std::sync::OnceLock<std::sync::Arc<collector_core::core::point::Words>> =
+        std::sync::OnceLock::new();
+    WORDS
+        .get_or_init(|| {
+            std::sync::Arc::new(
+                collector_core::core::point::Words::try_from(
+                    "0 静置|Standby\n1 充电|Charging\n2 放电|Discharging\n255 未知|Unknown",
+                )
+                .unwrap(),
+            )
+        })
+        .clone()
+}
+
+fn grid_words() -> std::sync::Arc<collector_core::core::point::Words> {
+    static WORDS: std::sync::OnceLock<std::sync::Arc<collector_core::core::point::Words>> =
+        std::sync::OnceLock::new();
+    WORDS.get_or_init(|| std::sync::Arc::new(collector_core::core::point::Words::try_from(
+        "0 非并网非离网|Stopped\n1 并网|OnGrid\n2 离网|OffGrid\n3 状态冲突|Conflict\n255 未知|Unknown").unwrap())).clone()
 }

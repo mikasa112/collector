@@ -325,7 +325,7 @@ struct HomeEmuData {
     operation_mode: u8,
     permission: u8,
     health_status: u8,
-    /// 并离网状态：0非并网非离网 1并网 2离网 3状态冲突
+    /// 并离网状态：0非并网非离网 1并网 2离网 3状态冲突 255未知
     grid_mode: u8,
     /// EMU运行模式：0计划自动 1总功率
     run_mode: u8,
@@ -338,8 +338,8 @@ impl HomeEmuData {
         let center = data_center();
         let operation_mode = center
             .read("emu", 1)
-            .map(|it| it.value.as_u32().unwrap_or(0))
-            .unwrap_or(0) as u8;
+            .map(|it| it.value.as_u32().unwrap_or(255))
+            .unwrap_or(255) as u8;
         let permission = center
             .read("emu", 2)
             .map(|it| it.value.as_u32().unwrap_or(3))
@@ -350,8 +350,8 @@ impl HomeEmuData {
             .unwrap_or(2) as u8;
         let grid_mode = center
             .read("emu", 17)
-            .map(|it| it.value.as_u32().unwrap_or(0))
-            .unwrap_or(0) as u8;
+            .map(|it| it.value.as_u32().unwrap_or(255))
+            .unwrap_or(255) as u8;
         let run_mode = center
             .read("emu", 8)
             .map(|it| it.value.as_u32().unwrap_or(1))

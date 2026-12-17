@@ -40,3 +40,7 @@ xlsx：`scripts/export_config_from_xlsm.py` 会把 `program` 表里旧的 `COORD
 - 上级失联清零只在远方时判断。
 - 防逆流、需量保护作用在总有功上，钳制后再分配。
 - 成员故障、SOC 到限而被排除分配时，只要通信正常就会收到 0。
+
+## 系统状态联动
+
+协调控制模式下 EMU 1/2/3/17 为系统汇总；1、17 新增 `255` 未知。成员可选 `grid_mode: {dev, point}`，Excel 对应 `grid_mode_dev` / `grid_mode_point`。计划段 SOC 限值逐成员生效，段结束或关闭计划后失效；缺额使用点位 30。完整状态优先级、失效处理与北向兼容说明见 [EMU 点位文档](../collector-engine/EMU点位.md#协调控制下的系统状态与计划-soc-联动)。

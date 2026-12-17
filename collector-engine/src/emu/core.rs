@@ -73,7 +73,8 @@ impl Emu {
             PowerDispatchGuard::new("pcs_active_power")
         };
         // EmuPolicy 按 SOC 许可钳位，是硬约束，随 SOC 保护开关注册
-        if switches.soc_protect {
+        // 协调控制由成员区间实施硬约束，不能用上一轮系统许可钳掉新的总目标。
+        if switches.soc_protect && !switches.coordinator {
             power_guard.register(Box::new(EmuPolicy));
         }
         if switches.power_guard {
@@ -87,10 +88,12 @@ impl Emu {
         let power_guard = Arc::new(power_guard);
 
         // EMU 运行时、故障诊断始终启用；其余按 program.emu.strategies 决定，默认关闭
+        let snapshot: coordinator::SharedSnapshot = Arc::default();
         let mut list: Vec<Box<dyn Strategy>> = vec![
             Box::new(emu_runtime::EmuRuntime::new(
                 switches.soc_protect,
                 switches.coordinator,
+                snapshot.clone(),
             )),
             Box::new(fault::FaultDiagnosis::new(pool.clone())),
         ];
@@ -108,8 +111,9 @@ impl Emu {
         }
         if switches.coordinator {
             let cfg = &config_provider().program().emu.coordinator;
-            let coord = coordinator::Coordinator::new(cfg)
+            let mut coord = coordinator::Coordinator::new(cfg)
                 .unwrap_or_else(|e| panic!("[engine] 协调控制配置错误: {e}"));
+            coord.snapshot = snapshot;
             list.push(Box::new(coord));
         }
         if switches.power_guard {

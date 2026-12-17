@@ -5,7 +5,7 @@ use collector_core::{
     center::data_center,
     core::point::{DataPoint, DownDataPoint, Val},
     field::field_registry,
-    runtime::{core::get_runtime, emu::RunMode},
+    runtime::{core::get_runtime, emu::RunMode, planned_curve::PlanSocConstraint},
 };
 use sqlx::{SqlitePool, prelude::FromRow};
 
@@ -45,8 +45,8 @@ enum PlannedCurveError {
 
 pub struct PlannedCurve {
     pool: SqlitePool,
-    //最近一次下发的 (curve_id, time_index)，避免同一时段重复下发
-    last: Option<(u32, u8)>,
+    // 最近一次下发的曲线、段截止时间、使能版本、功率与 SOC 限值，避免重复下发
+    last: Option<(u32, i64, u64, u64, Option<u64>)>,
     /// 协调控制模式：功率下发给总有功设定，而不是单台 PCS
     coordinator: bool,
 }
@@ -119,18 +119,34 @@ impl PlannedCurve {
         if enable && plan_auto {
             self.apply().await;
         } else {
+            runtime.planned_curve.set_soc_constraint(None);
             self.last = None;
         }
         Ok(())
     }
 
-    /// 根据当前生效曲线与时间段，下发对应的有功功率设定
+    /// 当前无有效曲线时，停止旧计划目标并清除段约束。
+    async fn clear_segment(&mut self) {
+        if let Ok(runtime) = get_runtime().await {
+            // 段结束先停止旧计划功率，再释放约束，避免继续运行旧目标。
+            if self.coordinator && self.last.is_some() {
+                if let Err(err) = dispatch_power(true, 0.0).await {
+                    tracing::warn!("[计划曲线] 清零失败: {err}");
+                    return;
+                }
+            }
+            runtime.planned_curve.set_soc_constraint(None);
+            self.last = None;
+        }
+    }
+
     async fn apply(&mut self) {
         let Ok(active) = self.active().await else {
             tracing::debug!("[计划曲线] 查询生效曲线失败");
             return;
         };
         let Some(active) = active else {
+            self.clear_segment().await;
             tracing::debug!("[计划曲线] 暂无生效曲线");
             return;
         };
@@ -141,13 +157,43 @@ impl PlannedCurve {
         let now = chrono::Local::now();
         let time_index = (now.hour() * 4 + now.minute() / 15) as u8;
         let Some(detail) = details.iter().find(|d| d.time_index == time_index) else {
+            self.clear_segment().await;
             return;
         };
-        let key = (active.id, time_index);
+        let Ok(runtime) = get_runtime().await else {
+            return;
+        };
+        let expires_at =
+            now.timestamp() + (15 * 60 - (now.minute() % 15 * 60 + now.second())) as i64;
+        let revision = runtime.planned_curve.revision();
+        if self.coordinator {
+            runtime
+                .planned_curve
+                .set_segment_deadline(expires_at, revision);
+            runtime.planned_curve.set_soc_constraint(
+                detail
+                    .soc_limit
+                    .map(|limit| PlanSocConstraint {
+                        charging: detail.power_value > 0.0,
+                        limit,
+                        expires_at,
+                        revision,
+                    })
+                    .filter(|_| detail.power_value != 0.0),
+            );
+        }
+        let key = (
+            active.id,
+            expires_at,
+            revision,
+            detail.power_value.to_bits(),
+            detail.soc_limit.map(f64::to_bits),
+        );
         if self.last == Some(key) {
             return;
         }
-        if let Some(limit) = detail.soc_limit
+        if !self.coordinator
+            && let Some(limit) = detail.soc_limit
             && let Some(current_soc) = field_registry().read("soc").ok().flatten()
         {
             let soc = f64::try_from(current_soc.value);
@@ -216,7 +262,11 @@ impl Strategy for PlannedCurve {
     }
 
     fn schedule(&self) -> Schedule {
-        Schedule::Interval(Duration::from_mins(1))
+        Schedule::Interval(if self.coordinator {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_mins(1)
+        })
     }
 
     async fn on_start(&mut self) -> Result<(), StrategyError> {

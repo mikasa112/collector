@@ -180,22 +180,18 @@ impl Strategy for FaultDiagnosis {
         let warnings: Vec<FaultAlarm> = bits_warnings.into_iter().chain(level_warnings).collect();
         self.sync_alarms(&warnings).await?;
         let runtime = get_runtime().await?;
-        if !warnings.is_empty() {
-            //当故障告警不为空，
-            for warn in warnings.iter() {
-                //2级告警
-                if warn.level == WarnLevel::High {
-                    runtime.emu_runtime.set_health(HealthStatus::Warning);
-                }
-                //3级故障
-                if warn.level == WarnLevel::Critical {
-                    runtime.emu_runtime.set_health(HealthStatus::Alarm);
-                    break;
-                }
-            }
-        } else {
-            runtime.emu_runtime.set_health(HealthStatus::Normal);
-        }
+        let health = warnings
+            .iter()
+            .map(|w| match w.level {
+                WarnLevel::Critical => 2,
+                WarnLevel::High => 1,
+                _ => 0,
+            })
+            .max()
+            .unwrap_or(0);
+        runtime
+            .emu_runtime
+            .set_local_health(HealthStatus::try_from(health).unwrap());
         Ok(())
     }
 }

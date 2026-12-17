@@ -53,6 +53,19 @@ def write_workbook(path, sheets):
             z.writestr(f"xl/worksheets/sheet{i + 1}.xml", sheet_xml(sheets[n]))
 
 
+class GridModeMappingTests(unittest.TestCase):
+    def test_optional_grid_mapping_and_default_device(self):
+        row = dict(dev="pcs1", rated_kva="100", p_set="1", q_set="2", p_actual="3", q_actual="4")
+        self.assertNotIn("grid_mode", exp.parse_coordinator_members([row])[0])
+        row["grid_mode_point"] = "17"
+        self.assertEqual(exp.parse_coordinator_members([row])[0]["grid_mode"], {"dev": "pcs1", "point": 17})
+        row["grid_mode_dev"] = "ctrl1"
+        self.assertEqual(exp.parse_coordinator_members([row])[0]["grid_mode"]["dev"], "ctrl1")
+        row["grid_mode_point"] = ""
+        with self.assertRaises(ValueError):
+            exp.parse_coordinator_members([row])
+
+
 HEADER = ["dev", "rated_kva", "p_set", "q_set", "p_actual", "q_actual",
           "p_max_charge", "p_max_discharge", "q_upper", "q_lower", "enable"]
 

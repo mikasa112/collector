@@ -41,7 +41,8 @@ use collector_core::{
     down,
     runtime::{
         core::{get_runtime, try_get_runtime},
-        emu::{ControlSource, EmuPermission},
+        emu::{ControlSource, EmuPermission, HealthStatus, OperationMode, RunMode},
+        planned_curve::PlanSocConstraint,
     },
 };
 use parking_lot::Mutex;
@@ -82,6 +83,10 @@ pub struct MemberState {
     pub p_actual: f64,
     pub q_actual: f64,
     pub soc: Option<f64>,
+    pub comm_ok: bool,
+    pub power_valid: bool,
+    pub grid_mode: Option<u8>,
+    pub raw_p: (f64, f64),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -94,6 +99,7 @@ pub struct AllocParams {
     pub soc_weight: bool,
     pub charge_limit: f64,
     pub discharge_limit: f64,
+    pub plan_soc: Option<PlanSocConstraint>,
 }
 
 impl AllocParams {
@@ -143,7 +149,10 @@ pub fn member_p_bounds(
         return None;
     }
     let soc = if p.needs_soc() {
-        Some(m.soc.filter(|s| s.is_finite())?)
+        Some(
+            m.soc
+                .filter(|s| s.is_finite() && (0.0..=100.0).contains(s))?,
+        )
     } else {
         None
     };
@@ -160,6 +169,23 @@ pub fn member_p_bounds(
         }
     }
 
+    if let Some(c) = p.plan_soc {
+        let valid = m.soc.filter(|s| s.is_finite() && (0.0..=100.0).contains(s));
+        if c.charging
+            && (!c.limit.is_finite()
+                || !(0.0..=100.0).contains(&c.limit)
+                || valid.is_none_or(|s| s >= c.limit))
+        {
+            (lower, upper) = block_charge(lower, upper, p.positive_is_discharge);
+        }
+        if !c.charging
+            && (!c.limit.is_finite()
+                || !(0.0..=100.0).contains(&c.limit)
+                || valid.is_none_or(|s| s <= c.limit))
+        {
+            (lower, upper) = block_discharge(lower, upper, p.positive_is_discharge);
+        }
+    }
     let weight = match (p.soc_weight, soc) {
         (true, Some(s)) => {
             if p.is_charging(target) {
@@ -192,24 +218,96 @@ pub fn member_q_bounds(
 
 /// 汇总各可用成员的 SOC，得出系统整体的充放电许可：
 /// 所有可用成员都不能充才禁充，都不能放才禁放，一台可用的都没有则禁充禁放。
-/// 未启用 SOC 保护时恒为正常。
+/// 同时考虑设备区间、SOC 权重与当前计划段约束，SOC 保护关闭时也汇总可调能力。
 pub fn aggregate_permission(members: &[MemberState], p: &AllocParams) -> EmuPermission {
-    if !p.soc_protect {
-        return EmuPermission::Normal;
-    }
     let (mut can_charge, mut can_discharge) = (false, false);
-    for m in members.iter().filter(|m| m.available) {
-        let Some(s) = m.soc.filter(|s| s.is_finite()) else {
-            continue;
+    for m in members {
+        let charge = if p.positive_is_discharge { -1.0 } else { 1.0 };
+        let allows = |target| {
+            member_p_bounds(m, m.raw_p.0, m.raw_p.1, target, p).is_some_and(|b| {
+                if target > 0.0 {
+                    b.upper > 0.0
+                } else {
+                    b.lower < 0.0
+                }
+            })
         };
-        can_charge |= s < p.charge_limit;
-        can_discharge |= s > p.discharge_limit;
+        can_charge |= allows(charge);
+        can_discharge |= allows(-charge);
     }
     match (can_charge, can_discharge) {
         (true, true) => EmuPermission::Normal,
         (false, true) => EmuPermission::ChargeDisabled,
         (true, false) => EmuPermission::DischargeDisabled,
         (false, false) => EmuPermission::TotalStop,
+    }
+}
+
+/// 同一轮成员采样生成的系统状态，EMU 运行时统一发布。
+pub struct SystemSnapshot {
+    pub at: Instant,
+    pub operation: OperationMode,
+    pub grid: u8,
+    pub health: HealthStatus,
+    pub permission: EmuPermission,
+}
+pub type SharedSnapshot = Arc<Mutex<Option<SystemSnapshot>>>;
+
+fn system_snapshot(states: &[MemberState], params: &AllocParams, deadband: f64) -> SystemSnapshot {
+    let valid_power = !states.is_empty() && states.iter().all(|s| s.comm_ok && s.power_valid);
+    let total = convert_sign(
+        states.iter().map(|s| s.p_actual).sum(),
+        params.positive_is_discharge,
+        false,
+    );
+    let operation = if !valid_power || !total.is_finite() {
+        OperationMode::Unknown
+    } else if total > deadband {
+        OperationMode::Charging
+    } else if total < -deadband {
+        OperationMode::Discharging
+    } else {
+        OperationMode::Standby
+    };
+    let grid = aggregate_grid(states);
+    let available = states
+        .iter()
+        .filter(|s| {
+            s.available
+                && (!params.needs_soc()
+                    || s.soc
+                        .is_some_and(|v| v.is_finite() && (0.0..=100.0).contains(&v)))
+        })
+        .count();
+    let health = if available == 0 {
+        HealthStatus::Alarm
+    } else if available < states.len() || !valid_power || grid == 3 {
+        HealthStatus::Warning
+    } else {
+        HealthStatus::Normal
+    };
+    SystemSnapshot {
+        at: Instant::now(),
+        operation,
+        grid,
+        health,
+        permission: aggregate_permission(states, params),
+    }
+}
+
+fn aggregate_grid(states: &[MemberState]) -> u8 {
+    if states.is_empty() || states.iter().any(|s| !s.comm_ok || s.grid_mode.is_none()) {
+        return 255;
+    }
+    let has = |v| states.iter().any(|s| s.grid_mode == Some(v));
+    if has(3) || (has(1) && has(2)) {
+        return 3;
+    }
+    let first = states[0].grid_mode.unwrap();
+    if states.iter().all(|s| s.grid_mode == Some(first)) {
+        first
+    } else {
+        255
     }
 }
 
@@ -338,6 +436,7 @@ pub struct Coordinator {
     recover_ticks: u32,
     tick: Duration,
     inner: Mutex<Inner>,
+    pub snapshot: SharedSnapshot,
 }
 
 impl Coordinator {
@@ -379,6 +478,7 @@ impl Coordinator {
         register_northbound_gate(Arc::new(Gate));
         Ok(Self {
             members: cfg.members.clone(),
+            snapshot: Arc::default(),
             positive_is_discharge,
             p_deadband: cfg.p_deadband,
             q_deadband: cfg.q_deadband,
@@ -413,6 +513,13 @@ impl Coordinator {
             soc_weight: runtime.emu_runtime.coordinator.soc_weight(),
             charge_limit: runtime.emu_runtime.soc_protect.charge_limit(),
             discharge_limit: runtime.emu_runtime.soc_protect.discharge_limit(),
+            plan_soc: if matches!(runtime.emu_runtime.run_mode(), Ok(RunMode::PlanAuto)) {
+                runtime
+                    .planned_curve
+                    .soc_constraint(chrono::Local::now().timestamp())
+            } else {
+                None
+            },
         })
     }
 
@@ -429,6 +536,12 @@ impl Coordinator {
         let center = data_center();
         let read = |dev: &str, id: u32| center.read(dev, id);
         let remote = Self::remote();
+        let runtime = get_runtime().await?;
+        let expired_plan = runtime.planned_curve.get_planned_curve_enable()
+            && matches!(runtime.emu_runtime.run_mode(), Ok(RunMode::PlanAuto))
+            && runtime
+                .planned_curve
+                .segment_expired(chrono::Local::now().timestamp());
 
         let (
             total_p,
@@ -470,6 +583,9 @@ impl Coordinator {
                 inner.q_target = Some(v);
             }
 
+            if expired_plan && inner.p_target.is_some() {
+                inner.p_target = Some(0.0);
+            }
             let mut states = Vec::with_capacity(self.members.len());
             let mut comm_ok = Vec::with_capacity(self.members.len());
             let mut raw_p = Vec::with_capacity(self.members.len());
@@ -490,8 +606,17 @@ impl Coordinator {
                     .unwrap_or(self.positive_is_discharge);
                 let p_actual = read(&m.dev, m.p_actual)
                     .and_then(|p| p.value.as_f64().ok())
-                    .map(|v| convert_sign(v, p_actual_sign, self.positive_is_discharge))
-                    .unwrap_or(0.0);
+                    .filter(|v| v.is_finite())
+                    .map(|v| convert_sign(v, p_actual_sign, self.positive_is_discharge));
+                let power_valid = p_actual.is_some();
+                let p_actual = p_actual.unwrap_or(0.0);
+                let grid_mode = m
+                    .grid_mode
+                    .as_ref()
+                    .and_then(|addr| read(&addr.dev, addr.point))
+                    .and_then(|p| p.value.as_u32().ok())
+                    .filter(|v| *v <= 3)
+                    .map(|v| v as u8);
                 let q_actual = read(&m.dev, m.q_actual)
                     .and_then(|p| p.value.as_f64().ok())
                     .unwrap_or(0.0);
@@ -507,7 +632,8 @@ impl Coordinator {
                 let q_range = match (m.q_lower, m.q_upper) {
                     (Some(lo), Some(hi)) => read(&m.dev, lo)
                         .and_then(|p| p.value.as_f64().ok())
-                        .zip(read(&m.dev, hi).and_then(|p| p.value.as_f64().ok())),
+                        .zip(read(&m.dev, hi).and_then(|p| p.value.as_f64().ok()))
+                        .filter(|(lo, hi)| lo.is_finite() && hi.is_finite() && lo <= hi),
                     _ => Some((-m.rated_kva, m.rated_kva)),
                 };
 
@@ -545,6 +671,10 @@ impl Coordinator {
                     p_actual,
                     q_actual,
                     soc,
+                    comm_ok: comm,
+                    power_valid,
+                    grid_mode,
+                    raw_p: (p_lower, p_upper),
                 });
             }
 
@@ -606,11 +736,8 @@ impl Coordinator {
             )
         };
 
-        // 汇总许可、对外点位
-        let runtime = get_runtime().await?;
-        runtime
-            .emu_runtime
-            .set_permission(aggregate_permission(&states, &params));
+        *self.snapshot.lock() = Some(system_snapshot(&states, &params, self.p_deadband));
+        // 系统状态由 EMU 运行时统一发布；这里发布协调控制的目标与聚合量。
         let available = states.iter().filter(|s| s.available).count();
         let p_unmet = p_alloc.as_ref().map_or(0.0, |a| a.unmet);
         let q_unmet = q_alloc.as_ref().map_or(0.0, |a| a.unmet);
@@ -620,28 +747,22 @@ impl Coordinator {
         let active_p = p_target.is_some();
         let active_q = q_target.is_some();
 
-        // 设定点在首次下发前数据中心里没有，页面无法展示和修改；缺失时以 0 初始化
-        if center.read("emu", TOTAL_P_SET.id).is_none() {
-            center.ingest(
-                "emu",
-                vec![point(&TOTAL_P_SET, "总有功设定", Val::F64(0.0), Some("kW"))],
-            );
-        }
-        if center.read("emu", TOTAL_Q_SET.id).is_none() {
-            center.ingest(
-                "emu",
-                vec![point(
-                    &TOTAL_Q_SET,
-                    "总无功设定",
-                    Val::F64(0.0),
-                    Some("kvar"),
-                )],
-            );
-        }
-
         center.ingest(
             "emu",
             vec![
+                // 首次设定前回读为 0；超时/计划段过期清零时同步实际控制目标。
+                point(
+                    &TOTAL_P_SET,
+                    "总有功设定",
+                    Val::F64(p_target.unwrap_or(0.0)),
+                    Some("kW"),
+                ),
+                point(
+                    &TOTAL_Q_SET,
+                    "总无功设定",
+                    Val::F64(q_target.unwrap_or(0.0)),
+                    Some("kvar"),
+                ),
                 point(&TOTAL_P, "总有功功率", Val::F64(total_p), Some("kW")),
                 point(&TOTAL_Q, "总无功功率", Val::F64(total_q), Some("kvar")),
                 point(&P_UPPER, "有功可调上限", Val::F64(p_upper_sum), Some("kW")),
@@ -869,6 +990,117 @@ mod tests {
         assert!(warning.should_warn(50.0, 1.0, now + UNMET_WARN_INTERVAL));
     }
 
+    #[test]
+    fn system_state_uses_net_power_and_requires_complete_telemetry() {
+        for sign in [false, true] {
+            let p = params(sign, false, false);
+            let mut ms = [m(100.0, true, None), m(100.0, true, None)];
+            ms[0].p_actual = convert_sign(50.0, false, sign);
+            ms[1].p_actual = convert_sign(-10.0, false, sign);
+            assert_eq!(system_snapshot(&ms, &p, 1.0).operation as u8, 1);
+            ms[1].p_actual = -ms[0].p_actual;
+            assert_eq!(system_snapshot(&ms, &p, 1.0).operation as u8, 0);
+            ms[0].p_actual = convert_sign(-20.0, false, sign);
+            ms[1].p_actual = 0.0;
+            assert_eq!(system_snapshot(&ms, &p, 1.0).operation as u8, 2);
+            ms[1].power_valid = false;
+            assert_eq!(system_snapshot(&ms, &p, 1.0).operation as u8, 255);
+            ms[1].power_valid = true;
+            ms[1].comm_ok = false;
+            ms[1].available = false;
+            let snap = system_snapshot(&ms, &p, 1.0);
+            assert_eq!(snap.operation as u8, 255);
+            assert_eq!(snap.health as u8, 1);
+            ms[0].available = false;
+            assert_eq!(system_snapshot(&ms, &p, 1.0).health as u8, 2);
+        }
+    }
+
+    #[test]
+    fn grid_requires_unanimous_known_states() {
+        let mut ms = [m(100.0, true, None), m(100.0, true, None)];
+        for state in 0..=3 {
+            ms.iter_mut().for_each(|s| s.grid_mode = Some(state));
+            assert_eq!(aggregate_grid(&ms), state);
+        }
+        ms[0].grid_mode = Some(1);
+        ms[1].grid_mode = Some(2);
+        assert_eq!(aggregate_grid(&ms), 3);
+        ms[1].grid_mode = Some(0);
+        assert_eq!(aggregate_grid(&ms), 255);
+        ms[1].grid_mode = None;
+        assert_eq!(aggregate_grid(&ms), 255);
+        ms[1].grid_mode = Some(1);
+        ms[1].comm_ok = false;
+        assert_eq!(aggregate_grid(&ms), 255);
+        assert_eq!(aggregate_grid(&[]), 255);
+    }
+
+    #[test]
+    fn plan_soc_reallocates_by_direction_and_combines_global_limits() {
+        for sign in [false, true] {
+            let mut p = params(sign, true, false);
+            let mut ms = [m(500.0, true, Some(85.0)), m(500.0, true, Some(50.0))];
+            p.plan_soc = Some(PlanSocConstraint {
+                charging: true,
+                limit: 80.0,
+                expires_at: 100,
+                revision: 0,
+            });
+            let charge = convert_sign(200.0, false, sign);
+            let r = plan_p(charge, &ms, &p);
+            approx(r.values[0], 0.0);
+            approx(r.values[1], charge);
+            assert_eq!(aggregate_permission(&ms, &p), EmuPermission::Normal);
+            ms[1].soc = Some(85.0);
+            assert_eq!(aggregate_permission(&ms, &p), EmuPermission::ChargeDisabled);
+            approx(plan_p(charge, &ms, &p).unmet, charge);
+            // 取消曲线约束后恢复；全局上限仍然优先。
+            p.plan_soc = None;
+            approx(plan_p(charge, &ms, &p).unmet, 0.0);
+            ms[0].soc = Some(96.0);
+            approx(plan_p(charge, &ms, &p).values[0], 0.0);
+            // 段放电下限逐台生效。
+            p.plan_soc = Some(PlanSocConstraint {
+                charging: false,
+                limit: 90.0,
+                expires_at: 100,
+                revision: 0,
+            });
+            let r = plan_p(-charge, &ms, &p);
+            approx(r.values[0], -charge);
+            approx(r.values[1], 0.0);
+        }
+    }
+
+    #[test]
+    fn missing_soc_blocks_only_plan_direction_without_global_protection() {
+        let mut p = params(false, false, false);
+        p.plan_soc = Some(PlanSocConstraint {
+            charging: true,
+            limit: 80.0,
+            expires_at: 100,
+            revision: 0,
+        });
+        let ms = [m(100.0, true, None), m(100.0, true, Some(50.0))];
+        let r = plan_p(150.0, &ms, &p);
+        assert_eq!(r.values, vec![0.0, 100.0]);
+        approx(r.unmet, 50.0);
+        assert_eq!(plan_p(-100.0, &ms, &p).values, vec![-50.0, -50.0]);
+        let invalid = [m(100.0, true, Some(f64::NAN)), m(100.0, true, Some(101.0))];
+        approx(plan_p(100.0, &invalid, &p).unmet, 100.0);
+    }
+
+    #[test]
+    fn permission_respects_device_power_ranges_without_soc_protection() {
+        let p = params(false, false, false);
+        let mut ms = [m(100.0, true, None)];
+        ms[0].raw_p = (-100.0, 0.0);
+        assert_eq!(aggregate_permission(&ms, &p), EmuPermission::ChargeDisabled);
+        ms[0].raw_p = (0.0, 0.0);
+        assert_eq!(aggregate_permission(&ms, &p), EmuPermission::TotalStop);
+    }
+
     fn params(positive_is_discharge: bool, protect: bool, weight: bool) -> AllocParams {
         AllocParams {
             positive_is_discharge,
@@ -876,6 +1108,7 @@ mod tests {
             soc_weight: weight,
             charge_limit: 95.0,
             discharge_limit: 5.0,
+            plan_soc: None,
         }
     }
 
@@ -887,6 +1120,10 @@ mod tests {
             p_actual: 0.0,
             q_actual: 0.0,
             soc,
+            comm_ok: available,
+            power_valid: true,
+            grid_mode: Some(1),
+            raw_p: (-rated, rated),
         }
     }
 
@@ -1012,7 +1249,7 @@ mod tests {
         );
         assert_eq!(
             aggregate_permission(&[m(1.0, false, None)], &params(false, false, false)),
-            EmuPermission::Normal
+            EmuPermission::TotalStop
         );
     }
 
@@ -1097,6 +1334,7 @@ mod tests {
             comm_point: 0xFFFF,
             fault: None,
             soc: None,
+            grid_mode: None,
             p_set_positive_is_discharge: None,
             p_actual_positive_is_discharge: None,
         }
