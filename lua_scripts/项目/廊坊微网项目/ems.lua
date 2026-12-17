@@ -1,13 +1,16 @@
 MOD = {
     name = "廊坊微网项目上送EMS",
-    description = "emu1、emu2 储能柜及本地 emu 协调控制器 MQTT 北向数据上送",
+    description = "emu1、emu2 储能柜及本地 emu 协调控制器 MQTT 北向上送与遥调下发",
 }
 
 -- 设备配置：config/配置_廊坊_EMS.xlsx
 -- emu1 / emu2：config/ems/EMU_英博_廊坊储能柜.xlsx
 -- emu：EMU 引擎自动注册的本地设备（不需要在 devices 页重复配置）。
 -- EMS 协议：设备 Topic 前缀后追加 /yc、/yx、/yt，普通 JSON 对象 {"点号":值}。
--- emu1 -> /pds/emu/0，emu2 -> /pds/emu/1，emu -> /pds/ppc/0。
+-- emu1 -> /pds/emu/1，emu2 -> /pds/emu/2，emu -> /pds/ppc/0。
+-- 下发：对应前缀追加 /setyt，JSON 对象 {"点号":数值}，仅接受对应 yt 范围。
+-- 整站有功/无功目标请发 /pds/ppc/0/setyt 的 18/19，避免直接写柜功率绕过协调分配。
+-- dc.dispatch 按 EMU 控制源检查权限：远程时接受脚本下发，本地时仅运行模式点位例外。
 -- 点号不重映射，保留协议换算后的值。
 
 local HOST = "127.0.0.1"
@@ -37,6 +40,43 @@ local UPLOAD_INTERVAL_MS = 2000
 ---@type MqttConn
 local conn = nil
 
+local function in_ranges(id, ranges)
+    if type(id) ~= "number" then return false end
+    for _, r in ipairs(ranges) do
+        if id >= r[1] and id <= r[2] then return true end
+    end
+    return false
+end
+
+local function handle_setyt(device, payload)
+    local ok, message = pcall(json.decode, payload)
+    if not ok or type(message) ~= "table" or not payload:match("^%s*{") then
+        log.warn("EMS MQTT 遥调格式错误 dev=" .. device.dev .. "，需要 JSON 对象")
+        return
+    end
+    for id_text, value in pairs(message) do
+        local id = math.tointeger(tonumber(id_text))
+        if not id or not in_ranges(id, device.ranges.yt) then
+            log.warn("EMS MQTT 遥调点号不在允许范围 dev=" .. device.dev .. " id=" .. tostring(id_text))
+        elseif type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+            log.warn("EMS MQTT 遥调值必须为有限数值 dev=" .. device.dev .. " id=" .. id)
+        else
+            local dispatched, err = pcall(dc.dispatch, device.dev, id, value)
+            if not dispatched then
+                log.warn("EMS MQTT 遥调失败 dev=" .. device.dev .. " id=" .. id .. ": " .. tostring(err))
+            end
+        end
+    end
+end
+
+local function register_downlinks(c)
+    for _, device in ipairs(DEVICES) do
+        c:subscribe(device.topic .. "/setyt", function(_, payload)
+            handle_setyt(device, payload)
+        end)
+    end
+end
+
 task.spawn(function()
     while true do
         local c, err = mqtt.connect({
@@ -48,23 +88,20 @@ task.spawn(function()
             max_packet_size = 256 * 1024,
         })
         if c then
-            conn = c
-            log.info("廊坊 mqtt 连接成功: " .. HOST .. ":" .. PORT)
-            -- 建连后的网络重连由 MQTT 客户端负责。
-            return
+            local subscribed, subscribe_err = pcall(register_downlinks, c)
+            if subscribed then
+                conn = c
+                log.info("廊坊 mqtt 连接成功，已订阅 setyt: " .. HOST .. ":" .. PORT)
+                -- 建连后的网络重连由 MQTT 客户端负责。
+                return
+            end
+            err = subscribe_err
+            pcall(function() c:disconnect() end)
         end
         log.warn("廊坊 mqtt 连接失败: " .. tostring(err) .. "，5秒后重试")
         wait(5000)
     end
 end)
-
-local function in_ranges(id, ranges)
-    if type(id) ~= "number" then return false end
-    for _, r in ipairs(ranges) do
-        if id >= r[1] and id <= r[2] then return true end
-    end
-    return false
-end
 
 local function upload_device(device)
     local list = dc.read_all(device.dev)
