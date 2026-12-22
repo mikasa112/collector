@@ -202,3 +202,25 @@ test('device switches clear old data; disconnect marks data stale', async () => 
     global.location = previousLocation
   }
 })
+
+
+test('config form roundtrip retains IEC104 options and device extensions', async () => {
+  const config = JSON.parse(fs.readFileSync(path.join(__dirname, '../../config/config.json'), 'utf8'))
+  config.program.iec104_server.require_select = true
+  config.program.iec104_server.select_timeout_ms = 12345
+  config.devices.pcs.config.iso = { remote_tsel: '00 01' }
+  const f = fixture('SystemPanel', { getConfig: async () => JSON.stringify(config) })
+  try {
+    await flush()
+    f.state.deviceList[0].id = 'renamed'
+    f.state.configObj.program.modbus_server.port = 1502
+    f.state.switchToJson()
+    const saved = JSON.parse(f.state.configText)
+    assert.deepEqual(saved.program.iec104_server, config.program.iec104_server)
+    assert.equal(saved.program.modbus_server.port, 1502)
+    assert.equal(saved.devices.renamed.type, 'PCS')
+    assert.deepEqual(saved.devices.renamed.config.iso, { remote_tsel: '00 01' })
+    assert.equal(saved.devices.pcs, undefined)
+    assert.equal(saved.program.north_modbus, undefined)
+  } finally { f.close() }
+})

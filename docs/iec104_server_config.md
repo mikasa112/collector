@@ -8,14 +8,14 @@
 数据来源是 DataCenter，可转发采集设备与 Lua 虚拟设备的数据。
 与"采集器作主站"的 `iec104_config.md` 方向相反，两者互不影响。
 
-## 启用（config.json 的 `program.north_iec104`）
+## 启用（config.json 的 `program.iec104_server`）
 
 ```json
-"north_iec104": {
+"iec104_server": {
   "enable": true,
   "host": "0.0.0.0",
   "port": 2404,
-  "conf": "./config/北向/IEC104_SERVER.xlsx",
+  "conf_path": "./config/北向/IEC104_SERVER.xlsx",
   "max_connections": 0,
   "multi_master": false,
   "select_timeout_ms": 30000,
@@ -27,7 +27,7 @@
 |---|---|
 | `enable` | 默认 `false`。 |
 | `host` / `port` | 监听地址与端口，104 默认 `2404`。 |
-| `conf` | 点表路径。文件打不开或没有 `iec104_server` sheet 时服务不会启动，日志里有错误。 |
+| `conf_path` | 点表路径。文件打不开或没有 `iec104_server` sheet 时服务不会启动，日志里有错误。 |
 | `max_connections` | 最大同时连接数，`0` 为库默认值。 |
 | `multi_master` | `false`：只有一个激活连接收到突发上送（主备通道场景）；`true`：每个在线主站各自独立收到。 |
 | `select_timeout_ms` | 两步命令从"选择"到"执行"的最长间隔，默认 30 秒。 |

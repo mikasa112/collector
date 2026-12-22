@@ -7,12 +7,12 @@ pub struct Program {
     pub http: HttpProgram,
     #[serde(rename = "mod")]
     pub mod_: ModProgram,
-    pub north_modbus: NorthModbusProgram,
-    pub north_iec104: NorthIec104Program,
+    pub modbus_server: ModbusServerProgram,
+    pub iec104_server: Iec104ServerProgram,
 }
 
 #[derive(Deserialize, Debug, Clone)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct HttpProgram {
     pub enable: bool,
     pub ip: String,
@@ -30,7 +30,7 @@ impl Default for HttpProgram {
 }
 
 #[derive(Deserialize, Debug, Clone)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ModProgram {
     pub enable: bool,
     pub path: String,
@@ -45,24 +45,24 @@ impl Default for ModProgram {
     }
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
-#[serde(default)]
-pub struct NorthModbusProgram {
+#[derive(Deserialize, Debug, Clone)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModbusServerProgram {
     pub enable: bool,
-    pub north_modbus_host: String,
-    pub north_modbus_port: u16,
-    pub north_modbus_conf: String,
+    pub host: String,
+    pub port: u16,
+    pub conf_path: String,
 }
 
 /// 北向 IEC 104 子站，点表见 `docs/iec104_server_config.md`
 #[derive(Deserialize, Debug, Clone)]
-#[serde(default)]
-pub struct NorthIec104Program {
+#[serde(default, deny_unknown_fields)]
+pub struct Iec104ServerProgram {
     pub enable: bool,
     pub host: String,
     pub port: u16,
     /// 点表 xlsx 路径
-    pub conf: String,
+    pub conf_path: String,
     /// 最大同时连接数，0 为库默认
     pub max_connections: i32,
     /// 多主站同时在线时各自独立收到突发上送
@@ -73,18 +73,75 @@ pub struct NorthIec104Program {
     pub require_select: bool,
 }
 
-impl Default for NorthIec104Program {
+impl Default for Iec104ServerProgram {
     fn default() -> Self {
         Self {
             enable: false,
             host: "0.0.0.0".to_string(),
             port: 2404,
-            conf: String::new(),
+            conf_path: String::new(),
             max_connections: 0,
             multi_master: false,
             select_timeout_ms: 30_000,
             require_select: false,
         }
+    }
+}
+
+impl Default for ModbusServerProgram {
+    fn default() -> Self {
+        Self {
+            enable: false,
+            host: "0.0.0.0".into(),
+            port: 9092,
+            conf_path: String::new(),
+        }
+    }
+}
+
+impl Program {
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, host, port) in [
+            ("http", &self.http.ip, self.http.port),
+            (
+                "modbus_server",
+                &self.modbus_server.host,
+                self.modbus_server.port,
+            ),
+            (
+                "iec104_server",
+                &self.iec104_server.host,
+                self.iec104_server.port,
+            ),
+        ] {
+            if host.parse::<std::net::IpAddr>().is_err() || port == 0 {
+                return Err(format!("program.{name}: IP 地址无效或端口为 0"));
+            }
+        }
+        for (field, enabled, value) in [
+            ("mod.path", self.mod_.enable, &self.mod_.path),
+            (
+                "modbus_server.conf_path",
+                self.modbus_server.enable,
+                &self.modbus_server.conf_path,
+            ),
+            (
+                "iec104_server.conf_path",
+                self.iec104_server.enable,
+                &self.iec104_server.conf_path,
+            ),
+        ] {
+            if enabled && value.trim().is_empty() {
+                return Err(format!("program.{field}: 启用时不能为空"));
+            }
+        }
+        if self.iec104_server.max_connections < 0 || self.iec104_server.select_timeout_ms == 0 {
+            return Err(
+                "program.iec104_server: max_connections 必须非负，select_timeout_ms 必须大于 0"
+                    .into(),
+            );
+        }
+        Ok(())
     }
 }
 

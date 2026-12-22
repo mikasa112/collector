@@ -51,7 +51,9 @@ impl SystemService {
 
     /// 校验 + 备份旧配置 + 原子写新配置
     pub async fn update_config(&self, raw: String, expected: String) -> ServiceResult<()> {
-        let project: collector_core::config::Project = serde_json::from_str(&raw)?;
+        let project = collector_core::config::Configuration::from_json(raw.clone())
+            .map_err(|e| ServiceError::invalid_parameter(e.to_string()))?
+            .project;
 
         for (dev_id, dev) in &project.devices {
             if let Some(file) = &dev.config.register_file

@@ -23,7 +23,7 @@ use crate::{
         north_iec104_conf::{
             NorthIec104Config, NorthIec104Configs, NorthIec104ConfigsError, build_configs,
         },
-        program_conf::NorthIec104Program,
+        program_conf::Iec104ServerProgram,
     },
     core::point::{DownDataPoint, PointId},
     shutdown::ShutdownManager,
@@ -53,7 +53,7 @@ pub struct Iec104Server {
 impl Iec104Server {
     pub fn new<P: AsRef<Path>>(
         path: P,
-        program: &NorthIec104Program,
+        program: &Iec104ServerProgram,
     ) -> Result<Self, Iec104ServerError> {
         let configs = build_configs(path)?;
         let mut options = SlaveOptions::new(program.port);

@@ -3,7 +3,6 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::fs;
-use tracing::error;
 
 pub mod can_conf;
 pub mod config_provider;
@@ -18,9 +17,12 @@ pub mod modbus_conf;
 pub mod north_iec104_conf;
 pub mod north_modbus_conf;
 pub mod program_conf;
+mod validation;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigurationError {
+    #[error("Invalid config: {0}")]
+    Validation(String),
     #[error("Failed to read file: {0}")]
     ReadFileError(#[from] std::io::Error),
     #[error("Failed to parse config: {0}")]
@@ -35,33 +37,32 @@ pub struct Configuration {
 
 impl Configuration {
     pub async fn new(path: String) -> Result<Self, ConfigurationError> {
-        let mut bytes = fs::read(path.as_str()).await?;
-        let source = String::from_utf8(bytes.clone())
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        // strip UTF-8 BOM (EF BB BF)
-        if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-            bytes.drain(..3);
-        }
-        while matches!(bytes.first(), Some(b' ' | b'\n' | b'\r' | b'\t')) {
-            bytes.drain(..1);
-        }
-        let project = serde_json::from_slice::<Project>(&bytes)?;
+        Self::from_json(fs::read_to_string(path).await?)
+    }
+
+    pub fn from_json(source: String) -> Result<Self, ConfigurationError> {
+        let project: Project =
+            serde_json::from_str(source.trim_start_matches('\u{feff}').trim_start())?;
+        project.validate().map_err(ConfigurationError::Validation)?;
         Ok(Self { project, source })
     }
 
-    pub async fn load_device_configs(&mut self) {
-        for dev in self.project.devices.values_mut() {
-            dev.protocol_configs = Some(load_protocol_configs(dev).await);
+    pub async fn load_device_configs(&mut self) -> Result<(), ConfigurationError> {
+        for (id, dev) in &mut self.project.devices {
+            dev.protocol_configs = Some(load_protocol_configs(dev).await.map_err(|error| {
+                ConfigurationError::Validation(format!("devices.{id}: {error}"))
+            })?);
         }
+        Ok(())
     }
 }
 
-async fn load_protocol_configs(dev: &Device) -> ProtocolConfigs {
+async fn load_protocol_configs(dev: &Device) -> Result<ProtocolConfigs, String> {
     let Some(com) = dev.config.com_type else {
-        return ProtocolConfigs::None;
+        return Err("缺少 com_type 或 register_file".into());
     };
     let Some(file) = dev.config.register_file.clone() else {
-        return ProtocolConfigs::None;
+        return Err("缺少 com_type 或 register_file".into());
     };
     let dev_id = dev.id.clone();
 
@@ -80,13 +81,7 @@ async fn load_protocol_configs(dev: &Device) -> ProtocolConfigs {
             load_configs(file, dev_id, can_conf::build_configs, ProtocolConfigs::CAN).await
         }
         #[cfg(not(target_os = "linux"))]
-        ComType::CAN => {
-            error!(
-                "Failed to build {:?} configs: CAN is only supported on Linux",
-                dev_id
-            );
-            ProtocolConfigs::None
-        }
+        ComType::CAN => Err("CAN is only supported on Linux".into()),
         ComType::IEC104 => {
             load_configs(
                 file,
@@ -107,13 +102,7 @@ async fn load_protocol_configs(dev: &Device) -> ProtocolConfigs {
             .await
         }
         #[cfg(not(target_os = "linux"))]
-        ComType::IEC61850 => {
-            error!(
-                "Failed to build {:?} configs: IEC61850 is only supported on Linux",
-                dev_id
-            );
-            ProtocolConfigs::None
-        }
+        ComType::IEC61850 => Err("IEC61850 is only supported on Linux".into()),
         ComType::DLT645 => {
             load_configs(
                 file,
@@ -134,13 +123,7 @@ async fn load_protocol_configs(dev: &Device) -> ProtocolConfigs {
             .await
         }
         #[cfg(not(target_os = "linux"))]
-        ComType::GPIO => {
-            error!(
-                "Failed to build {:?} configs: GPIO is only supported on Linux",
-                dev_id
-            );
-            ProtocolConfigs::None
-        }
+        ComType::GPIO => Err("GPIO is only supported on Linux".into()),
     }
 }
 
@@ -149,24 +132,19 @@ async fn load_configs<T, E, B, W>(
     dev_id: Option<String>,
     build: B,
     wrap: W,
-) -> ProtocolConfigs
+) -> Result<ProtocolConfigs, String>
 where
     T: Send + 'static,
     E: std::fmt::Display + Send + 'static,
     B: FnOnce(String) -> Result<T, E> + Send + 'static,
     W: FnOnce(T) -> ProtocolConfigs,
 {
-    match tokio::task::spawn_blocking(move || build(file)).await {
-        Ok(Ok(configs)) => wrap(configs),
-        Ok(Err(err)) => {
-            error!("Failed to build {:?} configs: {}", dev_id, err);
-            ProtocolConfigs::None
-        }
-        Err(err) => {
-            error!("Failed to join config loader for {:?}: {}", dev_id, err);
-            ProtocolConfigs::None
-        }
-    }
+    let path = file.clone();
+    let configs = tokio::task::spawn_blocking(move || build(file))
+        .await
+        .map_err(|e| format!("{dev_id:?}: 点表加载任务失败: {e}"))?
+        .map_err(|e| format!("点表 {path}: {e}"))?;
+    Ok(wrap(configs))
 }
 
 #[derive(Deserialize, Debug)]
@@ -180,7 +158,10 @@ pub struct Project {
 }
 
 #[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct Device {
+    #[serde(rename = "type")]
+    pub device_type: Option<String>,
     pub id: Option<String>,
     pub desc: Option<String>,
     pub config: DeviceConfig,
@@ -208,6 +189,7 @@ pub enum ComType {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeviceConfig {
     #[serde(rename = "type")]
     pub device_type: Option<String>,
@@ -240,6 +222,7 @@ pub struct DeviceConfig {
 /// `remote_*` 是对端 IED 的地址, `local_*` 是采集器自己的; 没填的项保持库的默认值。
 /// 选择器是十六进制字节串(`"00 01"`), AP-Title 是空格或点分隔的 OID(`"1 3 9999 106"`)。
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IsoConfig {
     pub remote_ap_title: Option<String>,
     pub remote_ae_qualifier: Option<i32>,

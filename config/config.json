@@ -11,11 +11,17 @@
       "enable": true,
       "path": "lua_scripts"
     },
-    "north_modbus": {
-      "enable": true,
-      "north_modbus_host": "0.0.0.0",
-      "north_modbus_port": 9092,
-      "north_modbus_conf": "./config/北向/MODBUS_REGISTERS.xlsx"
+    "modbus_server": {
+      "enable": false,
+      "host": "0.0.0.0",
+      "port": 9092,
+      "conf_path": ""
+    },
+    "iec104_server": {
+      "enable": false,
+      "host": "0.0.0.0",
+      "port": 2404,
+      "conf_path": ""
     }
   },
   "devices": {
@@ -31,16 +37,7 @@
         "timeout": 2000,
         "ip": "127.0.0.1",
         "port": 10000,
-        "slave": 1,
-        "serial_tty": null,
-        "baud_rate": null,
-        "data_bits": null,
-        "parity": null,
-        "stop_bits": null,
-        "interface": null,
-        "desc": null,
-        "request_interval": null,
-        "max_gap": null
+        "slave": 1
       }
     }
   }

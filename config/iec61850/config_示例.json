@@ -11,7 +11,7 @@
       "enable": true,
       "path": "lua_scripts"
     },
-    "north_modbus": {
+    "modbus_server": {
       "enable": false
     }
   },

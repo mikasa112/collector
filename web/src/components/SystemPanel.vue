@@ -32,6 +32,7 @@ const dirty = computed(() => configLoaded.value && snapshot() !== savedSnapshot.
 const viewMode = ref<'form' | 'json'>('form')
 
 interface DeviceForm {
+  original: Record<string, any>
   id: string
   desc: string
   config: {
@@ -82,11 +83,16 @@ function applyDefaults(parsed: any) {
   p.mod = p.mod ?? {}
   p.mod.enable = p.mod.enable ?? true
   p.mod.path = p.mod.path ?? 'lua_scripts'
-  p.north_modbus = p.north_modbus ?? {}
-  p.north_modbus.enable = p.north_modbus.enable ?? false
-  p.north_modbus.north_modbus_host = p.north_modbus.north_modbus_host ?? '0.0.0.0'
-  p.north_modbus.north_modbus_port = p.north_modbus.north_modbus_port ?? 9092
-  p.north_modbus.north_modbus_conf = p.north_modbus.north_modbus_conf ?? ''
+  p.modbus_server = p.modbus_server ?? {}
+  p.modbus_server.enable = p.modbus_server.enable ?? false
+  p.modbus_server.host = p.modbus_server.host ?? '0.0.0.0'
+  p.modbus_server.port = p.modbus_server.port ?? 9092
+  p.modbus_server.conf_path = p.modbus_server.conf_path ?? ''
+  p.iec104_server = p.iec104_server ?? {}
+  p.iec104_server.enable = p.iec104_server.enable ?? false
+  p.iec104_server.host = p.iec104_server.host ?? '0.0.0.0'
+  p.iec104_server.port = p.iec104_server.port ?? 2404
+  p.iec104_server.conf_path = p.iec104_server.conf_path ?? ''
   parsed.devices = parsed.devices ?? {}
   return parsed
 }
@@ -94,10 +100,11 @@ function applyDefaults(parsed: any) {
 function toDeviceForm(key: string, dev: any): DeviceForm {
   const c = dev?.config ?? {}
   return {
+    original: dev ?? {},
     id: dev?.id ?? key,
     desc: dev?.desc ?? '',
     config: {
-      type: c.type ?? '',
+      type: c.type ?? dev?.type ?? '',
       com_type: c.com_type ?? 'ModbusTCP',
       register_file: c.register_file ?? '',
       interval: c.interval ?? 2000,
@@ -187,9 +194,12 @@ function buildDevicesMap(): Record<string, any> {
     const id = dev.id.trim()
     const c = dev.config
     map[id] = {
+      ...dev.original,
       id,
+      type: toStrOrNull(c.type),
       desc: toStrOrNull(dev.desc),
       config: {
+        ...dev.original.config,
         type: toStrOrNull(c.type),
         com_type: c.com_type || null,
         register_file: toStrOrNull(c.register_file),
@@ -219,6 +229,7 @@ function buildSaveObject(): any {
   base.product_type = configObj.value.product_type || null
   base.project = configObj.value.project || null
   base.program = {
+    ...p,
     http: {
       enable: !!p.http.enable,
       ip: p.http.ip || '0.0.0.0',
@@ -228,11 +239,18 @@ function buildSaveObject(): any {
       enable: !!p.mod.enable,
       path: p.mod.path || 'lua_scripts',
     },
-    north_modbus: {
-      enable: !!p.north_modbus.enable,
-      north_modbus_host: p.north_modbus.north_modbus_host || '0.0.0.0',
-      north_modbus_port: toNumOrNull(p.north_modbus.north_modbus_port) ?? 9092,
-      north_modbus_conf: p.north_modbus.north_modbus_conf || '',
+    iec104_server: {
+      ...p.iec104_server,
+      enable: !!p.iec104_server.enable,
+      host: p.iec104_server.host || '0.0.0.0',
+      port: toNumOrNull(p.iec104_server.port) ?? 2404,
+      conf_path: p.iec104_server.conf_path || '',
+    },
+    modbus_server: {
+      enable: !!p.modbus_server.enable,
+      host: p.modbus_server.host || '0.0.0.0',
+      port: toNumOrNull(p.modbus_server.port) ?? 9092,
+      conf_path: p.modbus_server.conf_path || '',
     },
   }
   base.devices = buildDevicesMap()
@@ -443,7 +461,7 @@ onBeforeUnmount(stopPolling)
               </label>
               <label class="field">
                 <span>端口</span>
-                <input v-model.number="configObj.program.http.port" type="number" min="0" max="65535" />
+                <input v-model.number="configObj.program.http.port" type="number" min="1" max="65535" />
               </label>
             </div>
           </div>
@@ -463,18 +481,18 @@ onBeforeUnmount(stopPolling)
           <div class="card">
             <h3>北向 Modbus</h3>
             <label class="checkbox-row">
-              <input v-model="configObj.program.north_modbus.enable" type="checkbox" />
+              <input v-model="configObj.program.modbus_server.enable" type="checkbox" />
               <span>启用</span>
             </label>
             <div class="grid-2">
               <label class="field">
                 <span>监听 IP</span>
-                <input v-model="configObj.program.north_modbus.north_modbus_host" type="text" />
+                <input v-model="configObj.program.modbus_server.host" type="text" />
               </label>
               <label class="field">
                 <span>端口</span>
                 <input
-                  v-model.number="configObj.program.north_modbus.north_modbus_port"
+                  v-model.number="configObj.program.modbus_server.port"
                   type="number"
                   min="0"
                   max="65535"
@@ -483,7 +501,34 @@ onBeforeUnmount(stopPolling)
             </div>
             <label class="field">
               <span>点表文件</span>
-              <input v-model="configObj.program.north_modbus.north_modbus_conf" type="text" class="mono" />
+              <input v-model="configObj.program.modbus_server.conf_path" type="text" class="mono" />
+            </label>
+          </div>
+
+          <div class="card">
+            <h3>IEC104 服务</h3>
+            <label class="checkbox-row">
+              <input v-model="configObj.program.iec104_server.enable" type="checkbox" />
+              <span>启用</span>
+            </label>
+            <div class="grid-2">
+              <label class="field">
+                <span>监听 IP</span>
+                <input v-model="configObj.program.iec104_server.host" type="text" />
+              </label>
+              <label class="field">
+                <span>端口</span>
+                <input
+                  v-model.number="configObj.program.iec104_server.port"
+                  type="number"
+                  min="0"
+                  max="65535"
+                />
+              </label>
+            </div>
+            <label class="field">
+              <span>点表文件</span>
+              <input v-model="configObj.program.iec104_server.conf_path" type="text" class="mono" />
             </label>
           </div>
 
@@ -552,7 +597,7 @@ onBeforeUnmount(stopPolling)
                 </label>
                 <label class="field">
                   <span>端口</span>
-                  <input v-model.number="dev.config.port" type="number" min="0" max="65535" />
+                  <input v-model.number="dev.config.port" type="number" min="1" max="65535" />
                 </label>
               </div>
 

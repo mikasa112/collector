@@ -90,33 +90,33 @@ struct Args {
 
 /// 按配置启动北向 Modbus TCP 服务器（未启用时跳过）
 fn start_north_modbus_server(shutdown: ShutdownManager) {
-    let program = &config_provider().program().north_modbus;
+    let program = &config_provider().program().modbus_server;
     if !program.enable {
         return;
     }
-    let addr = format!(
-        "{}:{}",
-        program.north_modbus_host, program.north_modbus_port
-    );
-    match addr.parse() {
-        Ok(addr) => match ModbusServer::new(&program.north_modbus_conf, addr) {
+    match program
+        .host
+        .parse::<std::net::IpAddr>()
+        .map(|ip| (ip, program.port).into())
+    {
+        Ok(addr) => match ModbusServer::new(&program.conf_path, addr) {
             Ok(server) => {
                 shutdown.spawn("northbound", server.start(shutdown.clone()));
             }
             Err(e) => error!("北向Modbus配置加载失败: {}", e),
         },
-        Err(e) => error!("北向Modbus地址解析失败 {}: {}", addr, e),
+        Err(e) => error!("北向Modbus地址解析失败: {}", e),
     }
 }
 
 /// 按配置启动北向 IEC 104 子站（未启用时跳过）
 #[cfg(target_os = "linux")]
 fn start_north_iec104_server(shutdown: ShutdownManager) {
-    let program = &config_provider().program().north_iec104;
+    let program = &config_provider().program().iec104_server;
     if !program.enable {
         return;
     }
-    match Iec104Server::new(&program.conf, program) {
+    match Iec104Server::new(&program.conf_path, program) {
         Ok(server) => {
             shutdown.spawn("northbound", server.start(shutdown.clone()));
         }
@@ -127,7 +127,7 @@ fn start_north_iec104_server(shutdown: ShutdownManager) {
 /// 北向 IEC 104 子站依赖 lib60870-C, 仅 Linux 支持
 #[cfg(not(target_os = "linux"))]
 fn start_north_iec104_server(_shutdown: ShutdownManager) {
-    if config_provider().program().north_iec104.enable {
+    if config_provider().program().iec104_server.enable {
         error!("北向IEC104子站仅支持 Linux, 已忽略");
     }
 }
@@ -176,7 +176,10 @@ pub async fn cmd() {
             return;
         }
     };
-    project.load_device_configs().await;
+    if let Err(e) = project.load_device_configs().await {
+        error!("{}", e);
+        return;
+    }
     init_config_provider(project.project.program.clone());
     collector_core::command::commands().disable_control();
 

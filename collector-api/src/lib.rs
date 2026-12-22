@@ -31,9 +31,7 @@ impl ApiApp {
     }
 
     pub async fn start(self, shutdown: ShutdownManager) {
-        let acceptor = TcpListener::new(format!("{}:{}", self.ip, self.port))
-            .bind()
-            .await;
+        let acceptor = TcpListener::new((self.ip, self.port)).bind().await;
         let server = Server::new(acceptor);
         let handle = server.handle();
         // 在后台任务中等待关闭信号

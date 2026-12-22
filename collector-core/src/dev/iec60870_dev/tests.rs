@@ -109,6 +109,7 @@ fn device(id: &str, port: u16) -> Iec60870Dev {
         iso: None,
     };
     Iec60870Dev::new(Device {
+        device_type: None,
         id: Some(id.into()),
         desc: None,
         config,

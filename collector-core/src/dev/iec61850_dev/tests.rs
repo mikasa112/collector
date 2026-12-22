@@ -68,6 +68,7 @@ fn device(id: &str, port: u16, interval_ms: u64, configs: Iec61850Configs) -> Ie
         }),
     };
     Iec61850Dev::new(Device {
+        device_type: None,
         id: Some(id.into()),
         desc: None,
         config,
@@ -384,6 +385,7 @@ fn creating_a_device_validates_the_configuration() {
         };
         tweak(&mut config);
         Iec61850Dev::new(Device {
+            device_type: None,
             id: Some("iec61850-conf".into()),
             desc: None,
             config,
@@ -421,6 +423,7 @@ fn creating_a_device_validates_the_configuration() {
 
     // 别的协议的点表不能喂给 61850 设备
     let err = Iec61850Dev::new(Device {
+        device_type: None,
         id: Some("x".into()),
         desc: None,
         config: DeviceConfig {
