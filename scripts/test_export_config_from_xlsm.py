@@ -86,14 +86,14 @@ class ProgramTest(unittest.TestCase):
         self.assertEqual(program["mod"], {"enable": True, "path": "lua_scripts"})
 
     def test_retired_control_config_rejected(self):
-        for name in ("EMU", "COORDINATOR", "EG25_GL"):
+        for name in ("EMU", "COORDINATOR", "EG25_GL", "MQTT"):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "不支持"):
                 export(workbook([[name, "", "", "true"]]))
 
     def test_nested_parameters(self):
         self.assertEqual(exp.parse_program_sheet([
-            {"feature": "MQTT", "param": "options.timeout", "value": "10"}
-        ]), {"mqtt": {"options": {"timeout": 10}}})
+            {"feature": "HTTP", "param": "options.timeout", "value": "10"}
+        ]), {"http": {"options": {"timeout": 10}}})
 
 
 if __name__ == "__main__":

@@ -8,7 +8,6 @@ use crate::{
     },
 };
 
-pub mod can_bus;
 #[cfg(target_os = "linux")]
 pub(crate) mod can_dev;
 pub(crate) mod dev_config;

@@ -14,7 +14,6 @@
 | `timeout` | 协议配置 | 总线级超时：`last_rx_at` 距今超过该值，判定接口无通讯，触发重连 |
 | `frame.timeout_duration` | 每个 CAN 帧配置 | 单帧级超时：该 `frame_id` 超过此时长未收到判定超时；配置为 0 表示不检测（用于下行专用帧，永远不会被接收到） |
 | `bitrate` | 协议配置（可选） | 若配置，`connect()` 前会执行 `ip link set <iface> down` + `up type can bitrate <bitrate>` 初始化接口 |
-| `raw_rx` / `SharedCanBus` | `can_bus.rs` | Lua `can.send()` 下发原始整帧的通道，与点位下发（`rx`）是两条独立路径，互不经过编码/解码 |
 | 批量排空上限 = 64 | 常量 | 每次 `socket.next()` 命中后，不重新进入 epoll，直接用 `try_read_frame()` 连续读取内核缓冲区中已就绪帧，最多 64 帧，防止总线错误帧风暴独占工作线程 |
 | `Backoff` | `backoff.rs` | 连接失败后的重试退避：初始 500ms，每次翻倍，上限 10s；连接成功后 `reset()` |
 
@@ -25,16 +24,13 @@ sequenceDiagram
     autonumber
     participant North as 北向下发者(北向应用/规则/Lua脚本)
     participant Center as SharedPointCenter
-    participant Bus as SharedCanBus
     participant Dev as CanDev(生命周期)
     participant Runner as CanRunner
     participant Iface as CAN接口/SocketCAN网卡
 
     North->>Dev: start()
     Dev->>Dev: 创建 mpsc::channel::<Vec<DownDataPoint>>(16)(点位下发 tx/rx)
-    Dev->>Dev: 创建 mpsc::unbounded_channel()(Lua原始帧下发 raw_tx/raw_rx)
     Dev->>Center: attach_downlink(id, tx)
-    Dev->>Bus: register(id, raw_tx)
     Dev->>Runner: tokio::spawn(runner.run())
 
     rect rgb(245,245,245)
@@ -67,15 +63,6 @@ sequenceDiagram
             Runner->>Runner: check_timeouts()：总线级（last_rx_at vs timeout）+ 逐帧级（frame_states 中 timeout_duration≠0 且已收到过的帧）
             opt 任一超时
                 Runner->>Runner: 返回 Err(Timeout) → run_connected 退出（回重连循环）
-            end
-        and
-            North->>Bus: can.send(dev_id, frame_id, data)（Lua 脚本下发原始整帧，任意时刻）
-            Bus->>Runner: 通过 raw_tx 转发到 raw_rx
-            Runner->>Runner: raw_rx.recv() 命中 → build_raw_frame(frame_id, data)
-            alt frame_id/长度合法
-                Runner->>Iface: write_frame(frame)
-            else 非法
-                Runner->>Runner: 记录 warn，丢弃
             end
         and
             North->>Center: 下发点位写指令（任意时刻）
@@ -114,7 +101,6 @@ sequenceDiagram
     end
 
     North->>Dev: stop()
-    Dev->>Bus: unregister(id)
     Dev->>Dev: stop_tx.send(true)
     Dev->>Center: detach_downlink(id)
     Runner->>Runner: 检测到 stop 信号，run() 退出
@@ -122,17 +108,13 @@ sequenceDiagram
 
 ## 收发关键设计说明
 
-1. **单一 `select!` 仲裁五路事件，但非 `biased`**：`run_connected` 用一个
+1. **单一 `select!` 仲裁四路事件，但非 `biased`**：`run_connected` 用一个
    普通（非 `biased`）的 `tokio::select!` 循环仲裁停止信号、超时 ticker、
-   Lua 原始帧下发（`raw_rx`）、点位写下发（`rx`）、CAN 帧接收
-   （`socket.next()`）共五路。与 Modbus 的 `biased` 优先级仲裁不同，这里
+   点位写下发（`rx`）、CAN 帧接收
+   （`socket.next()`）共四路。与 Modbus 的 `biased` 优先级仲裁不同，这里
    各分支被随机公平选中，不存在“写优先于读”之类的固定顺序保证。
-2. **两条下行路径语义完全不同**：`raw_rx`（Lua `can.send()`）传输的是
-   调用方自己拼好的原始整帧，`Runner` 只做 `frame_id`/长度合法性校验后
-   直接透传写入；`rx`（点位下发，经 `SharedPointCenter`）传输的是具名
-   点位值，需经 `WritePlan::build` 按信号的 `start_bit`/`bit_len`/
-   `byte_order` 编码进所属报文的字节数组，且会先用 `center.read()`
-   预加载同一报文里其它信号的当前值，避免整帧其它字段被写成 0。
+2. **按点位下发**：`rx` 接收具名点位值，经 `WritePlan::build` 按信号的
+   `start_bit`、`bit_len`、`byte_order` 编码到所属帧，并预加载同帧其它信号当前值。
 3. **写入无节流等待**：与 Modbus 的 `write_interval` 不同，CAN 侧
    `WritePlan::apply` 对每个受影响的 `frame_id` 直接连续 `write_frame`，
    不在两次写入之间插入等待，写入延迟只取决于总线本身。

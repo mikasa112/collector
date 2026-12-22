@@ -51,7 +51,7 @@ P1：优先处理的运行正确性问题。P2：一致性、模块边界与维�
 | R02 | P1 | Lua 元信息与 manifest 执行缺少预算 | [脚本加载](../collector-script/src/script_loader.rs)、[manifest](../collector-script/src/manifest.rs) | 加载阶段也可中断、可限制资源 |
 | R03 | P1 | 应用退出未等待全部服务，基础资源可能提前关闭 | [启动与退出](../collector-cmd/src/lib.rs)、[关闭信号](../collector-core/src/shutdown.rs) | 统一监督并按依赖顺序退出 |
 | R04 | P1 | engine 持策略列表锁跨 await，长命令错误丢失 | EMU 调度（原路径 `../collector-engine/src/emu/core.rs`，已删除）、上电命令（原路径 `../collector-engine/src/emu/cmd.rs`，已删除） | 新控制框架隔离计算、I/O 与长流程 |
-| R05 | P1 | 控制规则分散，运行时初始化失败时各入口处理不同 | [API](../collector-api/src/services/data.rs)、[Lua](../collector-script/src/api/dc.rs)、[MQTT](../collector-core/src/dock/mqtt/client.rs)、[IEC104](../collector-core/src/dock/iec104/server.rs) | 来源明确、规则集中、故障处理一致 |
+| R05 | P1 | 控制规则分散，运行时初始化失败时各入口处理不同 | [API](../collector-api/src/services/data.rs)、[Lua](../collector-script/src/api/dc.rs)、MQTT（原路径 `../collector-core/src/dock/mqtt/client.rs`，已删除）、[IEC104](../collector-core/src/dock/iec104/server.rs) | 来源明确、规则集中、故障处理一致 |
 | R06 | P2 | CLI 配置路径与 API 固定路径不一致，保存配置与生效配置混用 | [配置管理](../collector-api/src/services/system.rs)、[脚本管理](../collector-api/src/services/script.rs) | 唯一配置来源与显式生效版本 |
 | R07 | P2 | 固定临时文件名、秒级备份名及先检查再创建存在并发竞态 | [配置保存](../collector-api/src/services/system.rs)、[脚本保存](../collector-api/src/services/script.rs) | 并发提交不会误覆盖，冲突可报告 |
 | R08 | P2 | 批量下发边校验边执行，部分成功不可见 | [DataService](../collector-api/src/services/data.rs) | 全量预校验与逐项执行结果 |

@@ -64,7 +64,7 @@ const COM_TYPES = [
   { value: 'GPIO', label: 'GPIO' },
 ]
 
-// configObj 保留了原始 JSON 解析结果，未在表单中出现的字段（如 mqtt_routes）
+// configObj 保留了原始 JSON 解析结果，未在表单中出现的字段
 // 只会被原样透传，不会在保存时丢失。
 const configObj = ref<any>(null)
 const deviceList = ref<DeviceForm[]>([])
@@ -87,14 +87,6 @@ function applyDefaults(parsed: any) {
   p.north_modbus.north_modbus_host = p.north_modbus.north_modbus_host ?? '0.0.0.0'
   p.north_modbus.north_modbus_port = p.north_modbus.north_modbus_port ?? 9092
   p.north_modbus.north_modbus_conf = p.north_modbus.north_modbus_conf ?? ''
-  p.mqtt = p.mqtt ?? {}
-  p.mqtt.enable = p.mqtt.enable ?? false
-  p.mqtt.mqtt_host = p.mqtt.mqtt_host ?? '127.0.0.1'
-  p.mqtt.mqtt_port = p.mqtt.mqtt_port ?? 1883
-  p.mqtt.mqtt_username = p.mqtt.mqtt_username ?? ''
-  p.mqtt.mqtt_password = p.mqtt.mqtt_password ?? ''
-  p.mqtt.mqtt_yt = p.mqtt.mqtt_yt ?? ''
-  p.mqtt.mqtt_yk = p.mqtt.mqtt_yk ?? ''
   parsed.devices = parsed.devices ?? {}
   return parsed
 }
@@ -241,15 +233,6 @@ function buildSaveObject(): any {
       north_modbus_host: p.north_modbus.north_modbus_host || '0.0.0.0',
       north_modbus_port: toNumOrNull(p.north_modbus.north_modbus_port) ?? 9092,
       north_modbus_conf: p.north_modbus.north_modbus_conf || '',
-    },
-    mqtt: {
-      enable: !!p.mqtt.enable,
-      mqtt_host: p.mqtt.mqtt_host || '127.0.0.1',
-      mqtt_port: toNumOrNull(p.mqtt.mqtt_port) ?? 1883,
-      mqtt_username: p.mqtt.mqtt_username || '',
-      mqtt_password: p.mqtt.mqtt_password || '',
-      mqtt_yt: p.mqtt.mqtt_yt || '',
-      mqtt_yk: p.mqtt.mqtt_yk || '',
     },
   }
   base.devices = buildDevicesMap()
@@ -502,40 +485,6 @@ onBeforeUnmount(stopPolling)
               <span>点表文件</span>
               <input v-model="configObj.program.north_modbus.north_modbus_conf" type="text" class="mono" />
             </label>
-          </div>
-
-          <div class="card">
-            <h3>MQTT</h3>
-            <label class="checkbox-row">
-              <input v-model="configObj.program.mqtt.enable" type="checkbox" />
-              <span>启用</span>
-            </label>
-            <div class="grid-2">
-              <label class="field">
-                <span>服务器地址</span>
-                <input v-model="configObj.program.mqtt.mqtt_host" type="text" />
-              </label>
-              <label class="field">
-                <span>端口</span>
-                <input v-model.number="configObj.program.mqtt.mqtt_port" type="number" min="0" max="65535" />
-              </label>
-              <label class="field">
-                <span>用户名</span>
-                <input v-model="configObj.program.mqtt.mqtt_username" type="text" />
-              </label>
-              <label class="field">
-                <span>密码</span>
-                <input v-model="configObj.program.mqtt.mqtt_password" type="password" />
-              </label>
-              <label class="field">
-                <span>遥测主题</span>
-                <input v-model="configObj.program.mqtt.mqtt_yt" type="text" class="mono" />
-              </label>
-              <label class="field">
-                <span>遥控主题</span>
-                <input v-model="configObj.program.mqtt.mqtt_yk" type="text" class="mono" />
-              </label>
-            </div>
           </div>
 
           <div class="card">

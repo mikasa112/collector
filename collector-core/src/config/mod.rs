@@ -5,8 +5,6 @@ use std::sync::Arc;
 use tokio::fs;
 use tracing::error;
 
-use crate::core::point::PointId;
-
 pub mod can_conf;
 pub mod config_provider;
 pub mod dlt645_conf;
@@ -172,13 +170,13 @@ where
 }
 
 #[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
     pub product_type: Option<String>,
     pub project: Option<String>,
     #[serde(default)]
     pub program: program_conf::Program,
     pub devices: HashMap<String, Device>,
-    pub mqtt_routes: Option<Vec<MqttRoute>>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -285,18 +283,6 @@ pub enum ProtocolConfigs {
     #[cfg(target_os = "linux")]
     GPIO(gpio_conf::GpioConfigs),
     None,
-}
-
-#[derive(Deserialize, Debug, Clone)]
-pub struct MqttRoute {
-    pub device_id: String,
-    pub rules: Vec<MqttRule>,
-}
-
-#[derive(Deserialize, Debug, Clone)]
-pub struct MqttRule {
-    pub topic: String,
-    pub point_ids: Vec<PointId>,
 }
 
 /// 支持数值单元格和文本格式的数字（如单元格被设为"文本"后填入的 "0.1"）。

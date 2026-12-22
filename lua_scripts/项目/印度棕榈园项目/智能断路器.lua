@@ -4,7 +4,7 @@
 -- 读数据 C=11H / 应答 91H，异常 D1H），因此直接复用 dlt645 API 的 read_raw 读取规约自定义的 DI。
 -- 规约 DI 表见 附录 A（A.2.1 当前变量 / A.2.2 累计记录 / A.2.5 参数变量）。
 --
--- 下发（MQTT yk/yt → dc.dispatch → on_write）：
+-- 下发（dc.dispatch → on_write）：
 --   remoteTrip  (id 28) 值为 1 → 立即远程跳闸
 --   remoteClose (id 29) 值为 1 → 立即远程合闸
 --   其他值（含 0）一律忽略，避免误操作。
@@ -12,14 +12,13 @@
 --   DI = 06010101（预约远程跳闸）/ 06010201（预约远程合闸），DATA = NN uu（NN=0 立即执行）。
 --   正常应答 9CH（L=0），异常应答 DCH + ERR（B.3.2：bit3 远程控制失败 bit2 密码错/未授权 bit1 无请求数据项 bit0 数据非法）。
 -- 限制：告警查询（C=19H）暂不支持。
--- 注意：MQTT topic 为 /asw/{前缀}/{序号}/yk 时，设备 ID = 前缀 + (序号+1)，所以 dev_id 必须形如 breaker1。
 MOD = {
     name = "智能断路器",
     description = "印尼棕榈园区EMS_智能断路器（2LC 重合闸剩余电流动作保护器）",
 }
 
 local CONFIG = {
-    dev_id = "breaker1", -- MQTT /asw/breaker/0/yk → breaker1
+    dev_id = "breaker1",
     -- 遥控授权。规约未给默认值，必须按现场设备（04000C01~03 的 0~2 级密码）配置后再联调：
     --   pa = 密码权限 00~02（00 最高）；pw = P0 P1 P2 三个字节（线上顺序）；operator = C0~C3 操作者代码
     control = {

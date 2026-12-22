@@ -37,7 +37,7 @@ log.info("B 已启动")"#,
     let shutdown = CancellationToken::new();
     let dir_clone = dir.clone();
     let shutdown_clone = shutdown.clone();
-    let manager = ScriptManager::new(None, None);
+    let manager = ScriptManager::new();
     let join = tokio::spawn(async move {
         manager.run(&dir_clone, shutdown_clone).await.unwrap();
     });

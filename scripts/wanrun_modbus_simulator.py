@@ -2,7 +2,7 @@
 """万润 EMS Modbus TCP 独立模拟器。
 
 该程序不参与 collector 生产进程：它只在 enabled=true 时启动两个本地
-Modbus TCP 端点，collector 仍按真实点表完成采集、Lua 映射和 MQTT 上送。
+Modbus TCP 端点，collector 仍按真实点表完成采集和 Lua 映射。
 """
 
 from __future__ import annotations
@@ -293,9 +293,6 @@ def generate_collector_config(simulator_config: dict[str, Any], simulator_path: 
             raise ValueError(f"collector 源配置中不存在设备: {device_id}")
         device["config"]["register_file"] = register_file
 
-    mqtt_override = generation.get("mqtt")
-    if mqtt_override:
-        collector["program"]["mqtt"].update(copy.deepcopy(mqtt_override))
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8") as handle:
         json.dump(collector, handle, ensure_ascii=False, indent=2)

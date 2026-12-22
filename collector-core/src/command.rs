@@ -15,7 +15,6 @@ use crate::{
 pub enum Origin {
     Api,
     Script,
-    Mqtt,
     Modbus,
     Iec104,
 }
@@ -232,13 +231,7 @@ mod tests {
         center.attach_downlink("policy-test", tx).unwrap();
         let service = CommandService::default();
         service.install(Arc::new(Reject));
-        for origin in [
-            Origin::Api,
-            Origin::Script,
-            Origin::Mqtt,
-            Origin::Modbus,
-            Origin::Iec104,
-        ] {
+        for origin in [Origin::Api, Origin::Script, Origin::Modbus, Origin::Iec104] {
             assert!(matches!(
                 service.submit(&center, origin, vec![command("policy-test")]),
                 Err(CommandError::Rejected(_))

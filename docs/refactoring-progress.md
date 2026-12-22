@@ -1,6 +1,6 @@
 # 重构实施记录
 
-> 后续变更：旧 EMU、collector-engine、过渡 collector-control 及 EG25-GL 支持已按要求删除。当前状态以[移除记录](control-removal.md)为准；下文保留前一轮设计与实施历史。
+> 后续变更：旧 EMU、collector-engine、过渡 collector-control、EG25-GL、MQTT 及共享 CAN 总线已按要求删除。当前状态以[移除记录](control-removal.md)为准；下文保留前一轮设计与实施历史。
 
 日期：2026-12-22
 

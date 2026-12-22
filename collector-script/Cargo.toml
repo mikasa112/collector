@@ -15,12 +15,10 @@ serde_json = { workspace = true }
 futures-util = { workspace = true }
 sqlx = { workspace = true }
 libsqlite3-sys = "0.30"
-rumqttc = { workspace =true }
 mlua = { version = "0.11.6", features = ["async", "lua54", "vendored", "send", "serialize"] }
 notify = { version = "7", features = ["macos_fsevent"] }
 tokio-modbus = { version = "0.16.1", features = ["rtu", "tcp"] }
 tokio-serial = "5.4.5"
-zstd = "0.13.3"
 
 [dev-dependencies]
 tracing-subscriber = { workspace = true }

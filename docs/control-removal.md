@@ -52,3 +52,20 @@
 `ApiApp::new` 现在只接收 IP、端口和管理上下文，不再接收模块状态通道。外部部署配置须删除 `program.eg25_gl`，旧 Excel 功能行须同步移除；未知配置会被拒绝，已删除的 API 路径返回 404。
 
 验证：workspace 全目标编译通过；Rust 222 项通过、1 项忽略；前端 9 项测试及生产构建通过；Excel 导出 3 项测试通过；格式与 diff 检查通过。
+
+## 后续移除：MQTT 与共享 CAN 总线
+
+按要求继续移除 MQTT 全链路与 `SharedCanBus`，以下状态取代上文保留 MQTT 和项目转发适配的说明。
+
+- 删除内置 MQTT 客户端、上送路由、覆盖存储、命令来源、CLI 启停和配置页面。
+- 删除 Lua `mqtt`、全局 `override`、`can.send` 接口，以及 MQTT 消息分发、订阅/连接自省、后台连接回收逻辑。`hook.override` 是独立钩子功能，继续保留。
+- 删除共享 CAN 注册表和原始帧通道；CAN 设备直接持有 SocketCAN 连接，仍按点表采集、编解码及通过 DataCenter 接收点位下发。
+- 删除仅负责 MQTT 转发的项目 `ems.lua` / `cloud.lua`，同步清理 manifest；保留独立电表、断路器及温湿度采集脚本。廊坊目录目前没有可加载的业务脚本。
+- 清理 `rumqttc` 和脚本 crate 的 `zstd` 直接依赖，并更新锁文件；HTTP 框架仍间接依赖 `zstd`。通用 Lua/JSON 转换迁到 JSON 模块。
+- 清理 Excel 导出与模拟器的 MQTT 配置生成；厂商点表文件和实际数据库未修改。
+
+接口变化：`ScriptManager::new()` 不再接受 MQTT/CAN 参数；`ModEngine::create` 去掉这两个参数；`DevManager::new(devices)` 和 `CanDev::new(device)` 不再接受共享总线。运行快照删除 `mqtt_conns` / `mqtt_subs`。
+
+部署时删除 `program.mqtt`、顶层 `mqtt_routes` 和 Excel 的 MQTT 功能行。主配置现在拒绝未知顶层字段；旧脚本若调用上述已删除接口，需要移除对应逻辑。CAN 点位下发继续使用 `dc.dispatch`，不提供原始帧发送兼容层。
+
+验证：全目标编译通过；最终 workspace 回归 214 项通过、1 项忽略；前端 9 项测试及生产构建通过；Excel 导出 3 项测试通过；Clippy 完成，仍有文档缩进和测试模块位置告警。首次 workspace 回归的 `control_direct_and_sbo` 出现模拟状态断言失败，单独复查及完整重跑均通过，未改动 IEC61850 实现；保留此记录，不视为时序稳定性已得到证明。CAN 本轮验证包含现有编解码回归，未进行实机总线测试。

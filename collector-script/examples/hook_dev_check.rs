@@ -12,7 +12,7 @@ async fn run_manager(dir: &std::path::Path, millis: u64) {
     let shutdown = CancellationToken::new();
     let dir_clone = dir.to_path_buf();
     let shutdown_clone = shutdown.clone();
-    let manager = ScriptManager::new(None, None);
+    let manager = ScriptManager::new();
     let join = tokio::spawn(async move {
         manager.run(&dir_clone, shutdown_clone).await.unwrap();
     });

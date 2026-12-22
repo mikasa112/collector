@@ -4,7 +4,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use collector_core::{dev::can_bus::SharedCanBus, dock::mqtt::MqttOverrideStore};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -31,12 +30,9 @@ struct ScriptInstance {
 }
 
 impl ScriptInstance {
-    #[allow(clippy::too_many_arguments)]
     async fn spawn(
         meta: &ScriptMeta,
-        override_store: Option<MqttOverrideStore>,
         store: LuaStore,
-        can_bus: Option<SharedCanBus>,
         script_dir: PathBuf,
         data_file: PathBuf,
         bus: GlobalBus,
@@ -44,9 +40,7 @@ impl ScriptInstance {
     ) -> Option<Self> {
         let key = meta.path.to_string_lossy().to_string();
         let (engine, handle) = match ModEngine::create(
-            override_store.clone(),
             store,
-            can_bus,
             script_dir,
             data_file,
             bus.clone(),
@@ -113,11 +107,9 @@ impl Drop for ScriptInstance {
 }
 
 pub struct ScriptManager {
-    override_store: Option<MqttOverrideStore>,
     store: LuaStore,
     /// 跨顶层脚本（跨 VM）事件广播表，供 `event.emit` 使用
     bus: GlobalBus,
-    can_bus: Option<SharedCanBus>,
     /// 脚本目录，用于给各脚本 VM 配置 `require` 搜索路径
     script_dir: PathBuf,
     /// 持久化存档目录（`script_dir/.data`），按脚本文件名隔离存档文件
@@ -130,13 +122,17 @@ pub struct ScriptManager {
     manifest: Option<Manifest>,
 }
 
+impl Default for ScriptManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ScriptManager {
-    pub fn new(override_store: Option<MqttOverrideStore>, can_bus: Option<SharedCanBus>) -> Self {
+    pub fn new() -> Self {
         Self {
-            override_store,
             store: new_store(),
             bus: GlobalBus::new(),
-            can_bus,
             script_dir: PathBuf::new(),
             save_dir: PathBuf::new(),
             scripts: HashMap::new(),
@@ -188,9 +184,7 @@ impl ScriptManager {
         let db_perm = self.db_perm_for(&meta.path);
         if let Some(instance) = ScriptInstance::spawn(
             &meta,
-            self.override_store.clone(),
             self.store.clone(),
-            self.can_bus.clone(),
             self.script_dir.clone(),
             data_file,
             self.bus.clone(),
@@ -531,19 +525,18 @@ mod resource_tests {
     use super::*;
 
     #[tokio::test]
-    async fn failed_load_releases_override_and_virtual_device() {
-        let overrides = MqttOverrideStore::new();
+    async fn failed_load_releases_virtual_device() {
         let bus = GlobalBus::new();
         let meta = ScriptMeta {
             path: PathBuf::from("failed-resource-test.lua"),
-            name: "failed-resource-test".into(), description: String::new(), depends: vec![],
-            source: "override.set('failed-resource-test', { value = 1 }); dc.register('failed-resource-test'); error('expected failure')".into(),
+            name: "failed-resource-test".into(),
+            description: String::new(),
+            depends: vec![],
+            source: "dc.register('failed-resource-test'); error('expected failure')".into(),
         };
         let instance = ScriptInstance::spawn(
             &meta,
-            Some(overrides.clone()),
             new_store(),
-            None,
             std::env::temp_dir(),
             std::env::temp_dir().join("unused-script-save.json"),
             bus.clone(),
@@ -551,7 +544,6 @@ mod resource_tests {
         )
         .await;
         assert!(instance.is_none());
-        assert!(overrides.get("failed-resource-test").is_none());
         assert!(!collector_core::center::data_center().has_downlink("failed-resource-test"));
         assert!(bus.list().is_empty());
     }

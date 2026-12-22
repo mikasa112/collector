@@ -16,15 +16,6 @@
       "north_modbus_host": "0.0.0.0",
       "north_modbus_port": 9092,
       "north_modbus_conf": "./config/北向/MODBUS_REGISTERS.xlsx"
-    },
-    "mqtt": {
-      "enable": false,
-      "mqtt_host": "127.0.0.1",
-      "mqtt_port": 1883,
-      "mqtt_username": "root",
-      "mqtt_password": "inpower",
-      "mqtt_yt": "/asw/+/+/yt",
-      "mqtt_yk": "/asw/+/+/yk"
     }
   },
   "devices": {

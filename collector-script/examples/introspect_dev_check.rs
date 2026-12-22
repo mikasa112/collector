@@ -71,7 +71,7 @@ end)"#,
     let shutdown = CancellationToken::new();
     let dir_clone = dir.clone();
     let shutdown_clone = shutdown.clone();
-    let manager = ScriptManager::new(None, None);
+    let manager = ScriptManager::new();
     // 必须在 run(self, ...) 消费掉 manager 之前拿到 bus——这就是 Rust 侧的自省入口
     let bus = manager.bus();
     let join = tokio::spawn(async move {
@@ -87,14 +87,13 @@ end)"#,
     );
     for s in &snapshots {
         println!(
-            ">>> 脚本 {} ({}): events={} hooks_on={} timers={} coroutines={} mqtt_conns={}",
+            ">>> 脚本 {} ({}): events={} hooks_on={} timers={} coroutines={}",
             s.name,
             s.path,
             s.snapshot.events.len(),
             s.snapshot.hooks_on.len(),
             s.snapshot.timers,
-            s.snapshot.coroutines,
-            s.snapshot.mqtt_conns
+            s.snapshot.coroutines
         );
     }
 

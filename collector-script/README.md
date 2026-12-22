@@ -6,7 +6,8 @@
 
 Rust 入口改为 `collector_script::ScriptManager`；`ModEngine`、`ModEngineHandle`、
 `GlobalBus` 等原有公开类型直接从 crate 根导出。
-Lua API、`program.mod` 配置、脚本目录及存档规则保持不变。
+使用 `ScriptManager::new()` 构造；`program.mod` 配置、脚本目录及存档规则保留。
+MQTT、推送覆盖接口和共享 CAN 原始帧接口已删除；`hook.override` 钩子机制继续保留。
 脚本子系统日志写入 `logs/script` 的按日滚动文件，日志过滤 target 为 `collector_script`。
 
 依赖方向：
@@ -27,5 +28,5 @@ cargo run -p collector-script --example modbus_script_check --locked --offline
 ```
 
 示例中部分通过日志展示结果；`modbus_script_check` 会启动本机 TCP 模拟从站，
-验证虚拟设备读写及退出清理。原 Lua 脚本集成测试也随框架迁入本 crate。
-`db_script_check` 需要仓库根目录已有包含业务表的 `data.db`，运行时只操作其临时副本。
+验证虚拟设备读写及退出清理。
+`db_script_check` 自建独立临时数据库，无需现有业务表。

@@ -13,9 +13,6 @@
     },
     "north_modbus": {
       "enable": false
-    },
-    "mqtt": {
-      "enable": false
     }
   },
   "devices": {

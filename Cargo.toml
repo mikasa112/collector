@@ -39,8 +39,6 @@ futures = "0.3"
 ahash = "0.8"
 # 更优的锁
 parking_lot = "0.12.5"
-# MQTT
-rumqttc = "0.25.1"
 # tokio串口工具
 tokio-serial = "5.4.5"
 

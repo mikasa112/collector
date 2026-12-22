@@ -91,7 +91,7 @@ end)"#,
     let shutdown = CancellationToken::new();
     let (d, s) = (dir.clone(), shutdown.clone());
     let join = tokio::spawn(async move {
-        ScriptManager::new(None, None).run(&d, s).await.unwrap();
+        ScriptManager::new().run(&d, s).await.unwrap();
     });
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
 

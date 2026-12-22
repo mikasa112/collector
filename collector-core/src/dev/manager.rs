@@ -7,7 +7,6 @@ use tracing::error;
 
 use crate::config::{ComType, Device};
 
-use crate::dev::can_bus::SharedCanBus;
 #[cfg(target_os = "linux")]
 use crate::dev::can_dev::CanDev;
 use crate::dev::dlt645_dev::Dlt645Dev;
@@ -29,13 +28,13 @@ pub struct DevManager {
 }
 
 impl DevManager {
-    pub fn new(map: HashMap<String, Device>, can_bus: SharedCanBus) -> Self {
+    pub fn new(map: HashMap<String, Device>) -> Self {
         let mut devices: Vec<Arc<Mutex<Box<dyn Executable>>>> = Vec::new();
         for (_, dev) in map.into_iter() {
             let Some(com_type) = dev.config.com_type else {
                 continue;
             };
-            match init_device(dev, com_type, can_bus.clone()) {
+            match init_device(dev, com_type) {
                 Ok(dev) => {
                     devices.push(dev);
                 }
@@ -106,15 +105,13 @@ impl DevManager {
 fn init_device(
     dev: Device,
     com_type: ComType,
-    can_bus: SharedCanBus,
 ) -> Result<Arc<Mutex<Box<dyn Executable>>>, DeviceError> {
     let my_dev: Box<dyn Executable> = match com_type {
         config::ComType::ModbusTCP | config::ComType::ModbusRTU => Box::new(ModbusDev::new(dev)?),
         #[cfg(target_os = "linux")]
-        config::ComType::CAN => Box::new(CanDev::new(dev, can_bus)?),
+        config::ComType::CAN => Box::new(CanDev::new(dev)?),
         #[cfg(not(target_os = "linux"))]
         config::ComType::CAN => {
-            let _ = can_bus;
             return Err(DeviceError::UnSupportedComType);
         }
         #[cfg(target_os = "linux")]

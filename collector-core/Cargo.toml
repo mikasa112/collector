@@ -19,7 +19,6 @@ sqlx = { workspace = true }
 futures = { workspace = true }
 ahash = { workspace = true }
 parking_lot = { workspace = true}
-rumqttc = { workspace = true }
 chrono = { workspace = true }
 tokio-serial = { workspace = true }
 dashmap = "6.1.0"

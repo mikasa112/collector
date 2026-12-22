@@ -5,12 +5,10 @@ use clap::Parser;
 use collector_api::ApiApp;
 use collector_core::config;
 use collector_core::config::config_provider::{config_provider, init_config_provider};
-use collector_core::dev::can_bus::SharedCanBus;
 use collector_core::dev::manager::DevManager;
 #[cfg(target_os = "linux")]
 use collector_core::dock::iec104::Iec104Server;
 use collector_core::dock::modbus::ModbusServer;
-use collector_core::dock::mqtt::client::MqttClient;
 use collector_core::shutdown::ShutdownManager;
 use collector_core::utils::database::close_database;
 use collector_core::utils::database::{DatabaseConfig, init_database};
@@ -90,17 +88,6 @@ struct Args {
     config: String,
 }
 
-/// 按配置初始化 MQTT 客户端，未启用或初始化失败时返回 `None`
-fn init_mqtt_client(project: &mut config::Project) -> Option<MqttClient> {
-    match MqttClient::from_project(project) {
-        Ok(client) => client,
-        Err(err) => {
-            error!("failed to initialize mqtt client: {}", err);
-            None
-        }
-    }
-}
-
 /// 按配置启动北向 Modbus TCP 服务器（未启用时跳过）
 fn start_north_modbus_server(shutdown: ShutdownManager) {
     let program = &config_provider().program().north_modbus;
@@ -159,18 +146,13 @@ fn start_api_server(
 }
 
 /// 启动 Lua 脚本模组引擎（未启用时跳过）
-fn start_script_engine(
-    mqtt_client: Option<&MqttClient>,
-    can_bus: SharedCanBus,
-    shutdown: &ShutdownManager,
-) {
+fn start_script_engine(shutdown: &ShutdownManager) {
     let program = &config_provider().program().mod_;
     if !program.enable {
         return;
     }
     let path = program.path.clone();
-    let override_store = mqtt_client.map(|c| c.override_store.clone());
-    let script_manager = ScriptManager::new(override_store, Some(can_bus));
+    let script_manager = ScriptManager::new();
     let script_token = shutdown.child_token();
     shutdown.spawn("scripts", async move {
         if let Err(err) = script_manager.run(&path, script_token).await {
@@ -180,12 +162,7 @@ fn start_script_engine(
 }
 
 /// 优雅关闭所有组件
-async fn shutdown_all(mut manager: DevManager, mqtt_client: Option<MqttClient>) {
-    if let Some(client) = mqtt_client.as_ref()
-        && let Err(err) = client.stop().await
-    {
-        error!("failed to stop mqtt client: {}", err);
-    }
+async fn shutdown_all(mut manager: DevManager) {
     manager.stop_all().await;
     close_database().await;
 }
@@ -206,17 +183,13 @@ pub async fn cmd() {
     // 创建统一的关闭管理器
     let shutdown = ShutdownManager::new();
 
-    let can_bus = SharedCanBus::default();
-
-    let mqtt_client = init_mqtt_client(&mut project.project);
-
     // 管理 API 使用 SQLite，独立于设备和脚本生命周期初始化。
     init_database(DatabaseConfig::default())
         .await
         .expect("数据库初始化失败");
 
     let devices = std::mem::take(&mut project.project.devices);
-    let mut manager = DevManager::new(devices, can_bus.clone());
+    let mut manager = DevManager::new(devices);
     manager.start_all().await;
 
     start_north_modbus_server(shutdown.clone());
@@ -233,7 +206,7 @@ pub async fn cmd() {
     );
     start_api_server(shutdown.clone(), management);
 
-    start_script_engine(mqtt_client.as_ref(), can_bus, &shutdown);
+    start_script_engine(&shutdown);
 
     // 在后台监听关闭信号
     let signal_task = tokio::spawn(shutdown.clone().listen_shutdown_signal());
@@ -245,5 +218,5 @@ pub async fn cmd() {
     signal_task.abort();
     let _ = signal_task.await;
     shutdown.join(Duration::from_secs(10)).await;
-    shutdown_all(manager, mqtt_client).await;
+    shutdown_all(manager).await;
 }

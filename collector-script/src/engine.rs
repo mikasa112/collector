@@ -1,27 +1,22 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex, atomic::AtomicU64},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
-use collector_core::{
-    core::point::DataPoint, dev::can_bus::SharedCanBus, dock::mqtt::MqttOverrideStore,
-};
+use collector_core::core::point::DataPoint;
 use mlua::{Lua, LuaSerdeExt};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
     api::{
-        can::create_can_table,
         db::{DbPerm, create_db_table},
         dc::create_dc_table,
         dlt645_client::create_dlt645_table,
         json::create_json_table,
         log::create_log_table,
         modbus_client::create_modbus_table,
-        mqtt::create_mqtt_table,
-        mqtt_client::{ConnEntry, MqttConns, MqttSubs, create_mqtt_conn_table, topic_matches},
         plugin::create_plugin_table,
         save::create_save_table,
         store::{LuaStore, create_store_table},
@@ -32,7 +27,7 @@ use crate::{
     eventbus::EventBus,
     global_bus::GlobalBus,
     hook::HookRegistry,
-    introspect::{EngineSnapshot, EventInfo, HookInfo, MqttSubInfo},
+    introspect::{EngineSnapshot, EventInfo, HookInfo},
     scheduler::{Scheduler, SchedulerStats},
 };
 
@@ -54,11 +49,6 @@ pub enum EngineCmd {
     },
     AddCoroutine {
         thread: mlua::Thread,
-    },
-    MqttMessage {
-        conn_id: u64,
-        topic: String,
-        payload: Vec<u8>,
     },
     /// 数据中心向脚本注册的设备（`dc.register`）下发点位，触发其 on_write 回调
     DeviceWrite {
@@ -149,7 +139,7 @@ impl ModEngineHandle {
             .map_err(Error::from)
     }
 
-    /// 查询本引擎的运行时快照（事件/钩子订阅、定时器/协程数量、MQTT 连接/订阅）。
+    /// 查询本引擎的运行时快照（事件/钩子订阅、定时器/协程数量）。
     /// 调用方与本引擎须是不同的 tokio 任务，否则会永久死锁——查自己应改用本地直读 Arc 的路径。
     pub async fn introspect(&self) -> crate::Result<EngineSnapshot> {
         let (result_tx, result_rx) = oneshot::channel();
@@ -176,9 +166,6 @@ pub struct ModEngine {
     scheduler_stats: SchedulerStats,
     rx: mpsc::Receiver<EngineCmd>,
     dc_changed_rx: mpsc::Receiver<(String, Arc<[DataPoint]>)>,
-    mqtt_subs: MqttSubs,
-    mqtt_conns: MqttConns,
-    mqtt_next_id: Arc<AtomicU64>,
     vdevs: VDevs,
     watch_tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
@@ -190,8 +177,6 @@ fn build_snapshot_from_parts(
     events: &Arc<std::sync::RwLock<EventBus>>,
     requests: &Arc<std::sync::RwLock<HashMap<String, mlua::RegistryKey>>>,
     hooks: &Arc<std::sync::RwLock<HookRegistry>>,
-    mqtt_subs: &MqttSubs,
-    mqtt_conns: &MqttConns,
     stats: &SchedulerStats,
 ) -> EngineSnapshot {
     let events: Vec<EventInfo> = events
@@ -219,16 +204,6 @@ fn build_snapshot_from_parts(
         (hooks_on, hooks_override)
     };
     let (timers, coroutines) = stats.snapshot();
-    let mqtt_conns_count = mqtt_conns.lock().unwrap().len();
-    let mqtt_subs_info: Vec<MqttSubInfo> = mqtt_subs
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|s| MqttSubInfo {
-            conn_id: s.conn_id,
-            filter: s.filter.clone(),
-        })
-        .collect();
     EngineSnapshot {
         events,
         requests,
@@ -236,17 +211,13 @@ fn build_snapshot_from_parts(
         hooks_override,
         timers,
         coroutines,
-        mqtt_conns: mqtt_conns_count,
-        mqtt_subs: mqtt_subs_info,
     }
 }
 
 /// `register_api` 入参打包，避免函数参数过多（clippy::too_many_arguments）
 struct RegisterApiArgs {
-    override_store: Option<MqttOverrideStore>,
     store: LuaStore,
     watch_tx: mpsc::Sender<(String, Arc<[DataPoint]>)>,
-    can_bus: Option<SharedCanBus>,
     cmd_tx: mpsc::Sender<EngineCmd>,
     data_file: PathBuf,
     script_dir: PathBuf,
@@ -256,9 +227,7 @@ struct RegisterApiArgs {
 
 impl ModEngine {
     pub fn create(
-        override_store: Option<MqttOverrideStore>,
         store: LuaStore,
-        can_bus: Option<SharedCanBus>,
         script_dir: PathBuf,
         data_file: PathBuf,
         bus: GlobalBus,
@@ -304,18 +273,13 @@ impl ModEngine {
             scheduler_stats,
             rx,
             dc_changed_rx,
-            mqtt_subs: Arc::new(Mutex::new(Vec::new())),
-            mqtt_conns: Arc::new(Mutex::new(Vec::new())),
-            mqtt_next_id: Arc::new(AtomicU64::new(1)),
             vdevs: Arc::new(Mutex::new(Default::default())),
             watch_tasks: Arc::default(),
         };
         engine.register_require(&script_dir)?;
         engine.register_api(RegisterApiArgs {
-            override_store,
             store,
             watch_tx,
-            can_bus,
             cmd_tx: tx.clone(),
             data_file,
             script_dir,
@@ -341,10 +305,8 @@ impl ModEngine {
 
     fn register_api(&self, args: RegisterApiArgs) -> crate::Result<()> {
         let RegisterApiArgs {
-            override_store,
             store,
             watch_tx,
-            can_bus,
             cmd_tx,
             data_file,
             script_dir,
@@ -363,23 +325,6 @@ impl ModEngine {
         globals.set("save", create_save_table(&self.lua, data_file)?)?;
         globals.set("db", create_db_table(&self.lua, db_perm, script_name)?)?;
         globals.set("plugin", create_plugin_table(&self.lua, script_dir)?)?;
-        if let Some(mqtt_store) = override_store {
-            globals.set("override", create_mqtt_table(&self.lua, mqtt_store)?)?;
-        }
-        if let Some(bus) = can_bus {
-            globals.set("can", create_can_table(&self.lua, bus)?)?;
-        }
-        // mqtt：脚本自行发起独立连接，始终可用，不依赖 project 的 mqtt 配置
-        globals.set(
-            "mqtt",
-            create_mqtt_conn_table(
-                &self.lua,
-                cmd_tx,
-                self.mqtt_subs.clone(),
-                self.mqtt_conns.clone(),
-                self.mqtt_next_id.clone(),
-            )?,
-        )?;
         Ok(())
     }
 
@@ -387,7 +332,7 @@ impl ModEngine {
     /// `emit` 通过 `GlobalBus` 广播给所有仍在运行的顶层脚本（包括自己），
     /// 由各自 VM 本地的 `on` 处理器接收——实现顶层脚本间的跨 VM 协作通信。
     /// `on_request`/`request` 实现跨 VM 请求-响应：`request` 只能在协程上下文调用
-    /// （`task.spawn`、`event.on`/`timer`/`mqtt` 等回调，均由 `call_async`/`exec_async`
+    /// （`task.spawn`、`event.on`/`timer` 等回调，均由 `call_async`/`exec_async`
     /// 派发，内部会创建协程线程），不能在 `hook.on`/`hook.override`（同步 `call`）里用。
     fn register_event(&self, bus: GlobalBus, self_handle: ModEngineHandle) -> crate::Result<()> {
         let globals = self.lua.globals();
@@ -690,13 +635,6 @@ impl ModEngine {
             EngineCmd::AddCoroutine { thread } => {
                 self.scheduler.add_coroutine(thread);
             }
-            EngineCmd::MqttMessage {
-                conn_id,
-                topic,
-                payload,
-            } => {
-                self.emit_mqtt_message(conn_id, &topic, &payload).await?;
-            }
             EngineCmd::DeviceWrite { dev_id, points } => {
                 self.emit_device_write(&dev_id, &points).await?;
             }
@@ -792,36 +730,6 @@ impl ModEngine {
         Ok(())
     }
 
-    async fn emit_mqtt_message(
-        &self,
-        conn_id: u64,
-        topic: &str,
-        payload: &[u8],
-    ) -> crate::Result<()> {
-        let funcs: Vec<mlua::Function> = {
-            let subs = self.mqtt_subs.lock().unwrap();
-            subs.iter()
-                .filter(|s| s.conn_id == conn_id && topic_matches(&s.filter, topic))
-                .filter_map(|s| self.lua.registry_value::<mlua::Function>(&s.callback).ok())
-                .collect()
-        };
-        if funcs.is_empty() {
-            return Ok(());
-        }
-        let topic_val = self.lua.create_string(topic)?;
-        let payload_val = self.lua.create_string(payload)?;
-        for func in funcs {
-            self.budget.reset();
-            if let Err(e) = func
-                .call_async::<()>((topic_val.clone(), payload_val.clone()))
-                .await
-            {
-                tracing::warn!("[mod] mqtt 订阅回调执行出错: {}", e);
-            }
-        }
-        Ok(())
-    }
-
     /// 把下发点位交给 `dc.register` 注册的 on_write 回调；回调出错只记录日志，不影响引擎主循环
     async fn emit_device_write(
         &self,
@@ -910,8 +818,6 @@ impl ModEngine {
             &self.events,
             &self.requests,
             &self.hooks,
-            &self.mqtt_subs,
-            &self.mqtt_conns,
             &self.scheduler_stats,
         )
     }
@@ -937,8 +843,7 @@ impl ModEngine {
         let events = self.events.clone();
         let requests = self.requests.clone();
         let hooks = self.hooks.clone();
-        let mqtt_subs = self.mqtt_subs.clone();
-        let mqtt_conns = self.mqtt_conns.clone();
+
         let stats = self.scheduler_stats.clone();
         sys.set(
             "status",
@@ -947,8 +852,7 @@ impl ModEngine {
                     let events = events.clone();
                     let requests = requests.clone();
                     let hooks = hooks.clone();
-                    let mqtt_subs = mqtt_subs.clone();
-                    let mqtt_conns = mqtt_conns.clone();
+
                     let stats = stats.clone();
                     let bus = bus.clone();
                     let own_name = own_name.clone();
@@ -956,14 +860,8 @@ impl ModEngine {
                         let is_self =
                             target.is_none() || target.as_deref() == Some(own_name.as_str());
                         if is_self {
-                            let snap = build_snapshot_from_parts(
-                                &events,
-                                &requests,
-                                &hooks,
-                                &mqtt_subs,
-                                &mqtt_conns,
-                                &stats,
-                            );
+                            let snap =
+                                build_snapshot_from_parts(&events, &requests, &hooks, &stats);
                             return lua.to_value(&snap);
                         }
                         let name = target.unwrap();
@@ -1012,20 +910,6 @@ impl ModEngine {
         }
     }
 
-    /// 引擎关闭时统一断开该脚本开出的所有 MQTT 连接，避免热更新/卸载脚本后连接和后台轮询任务残留
-    async fn shutdown_mqtt_conns(&self) {
-        let entries: Vec<ConnEntry> = std::mem::take(&mut *self.mqtt_conns.lock().unwrap());
-        // Abort every poller before awaiting: cancellation during cleanup must not
-        // detach the remaining handles and leave connections running.
-        for entry in &entries {
-            let _ = entry.client.try_disconnect();
-            entry.task.abort();
-        }
-        for entry in entries {
-            let _ = entry.task.await;
-        }
-    }
-
     async fn drain_dc_changes(&mut self) -> crate::Result<()> {
         let mut msgs = vec![];
         for _ in 0..64 {
@@ -1050,7 +934,6 @@ impl ModEngine {
         };
         let _ = tokio::time::timeout(Duration::from_secs(2), self.run_lifecycle_hook("on_unload"))
             .await;
-        self.shutdown_mqtt_conns().await;
         let watches = std::mem::take(&mut *self.watch_tasks.lock().unwrap());
         for task in &watches {
             task.abort();
@@ -1117,9 +1000,6 @@ impl Drop for ModEngine {
         for task in self.watch_tasks.lock().unwrap().drain(..) {
             task.abort();
         }
-        for entry in self.mqtt_conns.lock().unwrap().drain(..) {
-            entry.task.abort();
-        }
         shutdown_vdevs(&self.vdevs);
     }
 }
@@ -1128,11 +1008,44 @@ impl Drop for ModEngine {
 mod resource_tests {
     use super::*;
     #[tokio::test]
+    async fn vm_exposes_collection_apis_without_mqtt_or_raw_can() {
+        let (engine, _handle) = ModEngine::create(
+            crate::api::store::new_store(),
+            std::env::temp_dir(),
+            std::env::temp_dir().join("unused-host-api-check.json"),
+            GlobalBus::new(),
+            "host-api-check".into(),
+            DbPerm::default(),
+        )
+        .unwrap();
+        engine.budget.reset();
+        engine
+            .lua
+            .load(
+                r#"
+            assert(mqtt == nil and override == nil and can == nil)
+            assert(type(dc.register) == 'function')
+            assert(type(modbus.connect) == 'function')
+            assert(type(dlt645.connect) == 'function')
+            assert(type(hook.override) == 'function')
+            local source = {dev='device', values={1, 2, 3}, enabled=true}
+            local decoded = json.decode(json.encode(source))
+            assert(decoded.dev == source.dev and decoded.values[3] == 3 and decoded.enabled)
+            assert(json.encode({}) == '{}')
+            assert(not pcall(json.encode, 0/0))
+        "#,
+            )
+            .exec()
+            .unwrap();
+        let snapshot = serde_json::to_value(engine.build_snapshot()).unwrap();
+        assert!(snapshot.get("mqtt_conns").is_none());
+        assert!(snapshot.get("mqtt_subs").is_none());
+    }
+
+    #[tokio::test]
     async fn shutdown_is_not_blocked_by_a_full_event_queue() {
         let (engine, handle) = ModEngine::create(
-            None,
             crate::api::store::new_store(),
-            None,
             std::env::temp_dir(),
             std::env::temp_dir().join("unused-full-queue-save.json"),
             GlobalBus::new(),
@@ -1157,9 +1070,7 @@ mod resource_tests {
     #[tokio::test]
     async fn dropping_vm_stops_watch_even_when_device_is_idle() {
         let (engine, _handle) = ModEngine::create(
-            None,
             crate::api::store::new_store(),
-            None,
             std::env::temp_dir(),
             std::env::temp_dir().join("unused-idle-watch-save.json"),
             GlobalBus::new(),

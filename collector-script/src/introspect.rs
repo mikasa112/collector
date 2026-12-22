@@ -15,10 +15,6 @@ pub struct EngineSnapshot {
     pub timers: usize,
     /// 活跃的 task.spawn 协程数量
     pub coroutines: usize,
-    /// 脚本自建的 mqtt 连接数
-    pub mqtt_conns: usize,
-    /// mqtt 订阅列表
-    pub mqtt_subs: Vec<MqttSubInfo>,
 }
 
 #[derive(Serialize)]
@@ -31,12 +27,6 @@ pub struct EventInfo {
 pub struct HookInfo {
     pub name: String,
     pub handlers: usize,
-}
-
-#[derive(Serialize)]
-pub struct MqttSubInfo {
-    pub conn_id: u64,
-    pub filter: String,
 }
 
 /// 脚本清单条目：`GlobalBus::list()` 和 `GlobalBus::snapshot_all()` 共用

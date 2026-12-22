@@ -2,7 +2,7 @@
 
 ## 概述
 
-本项目使用 `tokio-util` 的 `CancellationToken` 实现统一的优雅关闭机制，确保所有组件（API 服务器、设备管理器、MQTT 客户端等）能够协调一致地响应关闭信号。
+本项目使用 `tokio-util` 的 `CancellationToken` 实现统一的优雅关闭机制，确保所有组件（API 服务器、脚本管理器、设备管理器等）能够协调一致地响应关闭信号。
 
 ## 架构设计
 
@@ -104,7 +104,7 @@ pub async fn cmd() {
     let shutdown = ShutdownManager::new();
     
     // 启动所有组件
-    let mut manager = DevManager::new(devices, center);
+    let mut manager = DevManager::new(devices);
     manager.start_all().await;
     
     // 后台监听关闭信号
@@ -142,7 +142,7 @@ pub async fn start(&self, shutdown: ShutdownManager) {
 4. **优雅关闭**：
    - API 服务器停止接受新请求，等待现有请求完成
    - 设备管理器停止所有设备任务
-   - MQTT 客户端断开连接
+   - 脚本管理器停止，回收脚本任务和虚拟设备
 5. **退出程序**：所有清理工作完成后退出
 
 ## 最佳实践

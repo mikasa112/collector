@@ -9,7 +9,6 @@ pub struct Program {
     pub mod_: ModProgram,
     pub north_modbus: NorthModbusProgram,
     pub north_iec104: NorthIec104Program,
-    pub mqtt: MqttProgram,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -89,18 +88,6 @@ impl Default for NorthIec104Program {
     }
 }
 
-#[derive(Deserialize, Debug, Clone, Default)]
-#[serde(default)]
-pub struct MqttProgram {
-    pub enable: bool,
-    pub mqtt_host: String,
-    pub mqtt_port: u16,
-    pub mqtt_username: String,
-    pub mqtt_password: String,
-    pub mqtt_yt: String,
-    pub mqtt_yk: String,
-}
-
 #[cfg(test)]
 mod tests {
     use super::Program;
@@ -113,5 +100,10 @@ mod tests {
         assert!(!program.http.enable);
         assert!(serde_json::from_str::<Program>(r#"{"emu":{"enable":true}}"#).is_err());
         assert!(serde_json::from_str::<Program>(r#"{"eg25_gl":{"enable":true}}"#).is_err());
+        assert!(serde_json::from_str::<Program>(r#"{"mqtt":{"enable":true}}"#).is_err());
+        assert!(
+            serde_json::from_str::<crate::config::Project>(r#"{"devices":{},"mqtt_routes":[]}"#)
+                .is_err()
+        );
     }
 }

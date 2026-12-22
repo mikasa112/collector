@@ -4,7 +4,7 @@ use crate::{handlers, middleware::auth::require_role, models::user::Role};
 
 /// 系统管理相关路由：配置读写、备份/回滚、重启、状态查询
 ///
-/// 整组要求 Admin 及以上（包括 GET）：涉及系统级操作，且 config.json 里含 mqtt 明文密码等敏感信息
+/// 整组要求 Admin 及以上（包括 GET）：涉及系统级操作，且配置文件可能包含设备连接等敏感信息
 pub(crate) fn router() -> Router {
     Router::with_path("system")
         .hoop(require_role(Role::Admin))

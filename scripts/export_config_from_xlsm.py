@@ -30,14 +30,6 @@ def main() -> int:
     )
     project["devices"] = devices
 
-    mqtt_rows = find_optional_sheet_rows(
-        workbook,
-        ["mqtt_routes", "mqttRules", "MQTT推送规则"],
-    )
-    mqtt_routes = parse_mqtt_routes(mqtt_rows)
-    if mqtt_routes:
-        project["mqtt_routes"] = mqtt_routes
-
     target.write_text(
         json.dumps(project, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -229,7 +221,7 @@ def parse_program_sheet(rows: list[dict[str, str]]) -> dict[str, Any]:
         if not feature:
             continue
         key = sanitize_identifier(feature)
-        if key not in {"http", "mod", "north_modbus", "north_iec104", "mqtt"}:
+        if key not in {"http", "mod", "north_modbus", "north_iec104"}:
             raise ValueError(f"program 表含不支持的功能 {feature!r}，请移除该配置行")
         if key not in features:
             features[key] = {}
@@ -266,56 +258,6 @@ def sanitize_identifier(text: str) -> str:
     return re.sub(r"[^0-9a-zA-Z]+", "_", text.strip()).strip("_").lower()
 
 
-def find_optional_sheet_rows(
-    workbook: XlsmWorkbook, names: list[str]
-) -> list[dict[str, str]]:
-    for name in names:
-        if name in workbook.sheet_targets:
-            return workbook.sheet_rows(name)
-    return []
-
-
-def parse_mqtt_routes(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
-    grouped: dict[str, dict[str, Any]] = {}
-    order: list[str] = []
-
-    for row in rows:
-        if not is_enabled(row):
-            continue
-
-        route = build_mqtt_route_rule(row)
-        if route is None:
-            continue
-
-        device_id = first_non_empty(row, ["device_id", "deviceId", "设备ID"])
-        if not device_id:
-            raise ValueError("mqtt route row requires device_id")
-
-        group_key = f"deviceId:{device_id}"
-        if group_key not in grouped:
-            grouped[group_key] = {
-                "device_id": device_id,
-                "rules": [],
-            }
-            order.append(group_key)
-        grouped[group_key]["rules"].append(route)
-
-    return [grouped[key] for key in order]
-
-
-def build_mqtt_route_rule(row: dict[str, str]) -> dict[str, Any] | None:
-    topic = first_non_empty(row, ["topic", "topicTemplate", "Topic模板"])
-    if not topic:
-        return None
-
-    return {
-        "topic": topic,
-        "point_ids": parse_int_list(
-            first_non_empty(row, ["point_ids", "pointIds", "点号列表"])
-        ),
-    }
-
-
 def normalize_scalar(value: str) -> Any:
     text = value.strip()
     if text == "":
@@ -334,36 +276,6 @@ def normalize_scalar(value: str) -> Any:
 def empty_to_none(value: str) -> str | None:
     text = value.strip()
     return text or None
-
-
-def first_non_empty(row: dict[str, str], keys: list[str]) -> str:
-    for key in keys:
-        value = row.get(key, "").strip()
-        if value:
-            return value
-    return ""
-
-
-def is_enabled(row: dict[str, str]) -> bool:
-    value = first_non_empty(row, ["enable", "enabled", "启用"])
-    if not value:
-        return True
-    return value.lower() not in {"0", "false", "no", "off"}
-
-
-def parse_int_list(value: str) -> list[int]:
-    if not value:
-        return []
-    result: list[int] = []
-    for item in parse_str_list(value):
-        result.append(int(item))
-    return result
-
-
-def parse_str_list(value: str) -> list[str]:
-    if not value:
-        return []
-    return [part.strip() for part in value.split(",") if part.strip()]
 
 
 def column_index(cell_ref: str) -> int:
