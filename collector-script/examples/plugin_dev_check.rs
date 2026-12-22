@@ -1,8 +1,8 @@
 //! `plugin.list` 自动发现机制的隔离验证用例：在临时目录下放一个顶层脚本 main.lua，
 //! 及其 plugins/ 子目录下 p1.lua、p2.lua 与一个 "_" 前缀禁用的 _p3.lua，
 //! 观察 main.lua 通过 plugin.list("plugins") 自动发现并 require 前两者，跳过被禁用的 _p3.lua。
-//! 用法：cargo run -p collector-engine --example plugin_dev_check
-use collector_engine::mod_engine::ScriptManager;
+//! 用法：cargo run -p collector-script --example plugin_dev_check
+use collector_script::ScriptManager;
 use tokio_util::sync::CancellationToken;
 
 async fn write(dir: &std::path::Path, name: &str, content: &str) {

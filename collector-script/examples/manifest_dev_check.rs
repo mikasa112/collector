@@ -1,8 +1,8 @@
 //! 模块注册总纲功能的隔离验证用例：在临时目录下放两个脚本，
 //! `_manifest.lua` 只列出其中一个，观察 ScriptManager 是否只启动被列出的脚本；
 //! 随后编辑总纲验证热切换，删除总纲验证回退兼容模式。
-//! 用法：cargo run -p collector-engine --example manifest_dev_check
-use collector_engine::mod_engine::ScriptManager;
+//! 用法：cargo run -p collector-script --example manifest_dev_check
+use collector_script::ScriptManager;
 use tokio_util::sync::CancellationToken;
 
 async fn write(dir: &std::path::Path, name: &str, content: &str) {

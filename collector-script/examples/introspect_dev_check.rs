@@ -3,8 +3,8 @@
 //!   分别验证：脚本清单、查自己（本地直读，零死锁风险）、查别人（命令队列往返）、查不存在目标（快速报错）。
 //! - Rust 侧：`ScriptManager::bus()` 在 `.run()` 消费掉 `self` 之前拿到一个存活的 `GlobalBus`，
 //!   之后调 `bus.snapshot_all().await` 验证能批量拿到两个脚本的自省快照。
-//! 用法：cargo run -p collector-engine --example introspect_dev_check
-use collector_engine::mod_engine::ScriptManager;
+//! 用法：cargo run -p collector-script --example introspect_dev_check
+use collector_script::ScriptManager;
 use tokio_util::sync::CancellationToken;
 
 async fn write(dir: &std::path::Path, name: &str, content: &str) {

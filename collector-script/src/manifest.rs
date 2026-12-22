@@ -5,7 +5,7 @@ use std::{
 
 use mlua::{Lua, Table, Value};
 
-use crate::mod_engine::api::db::DbPerm;
+use crate::api::db::DbPerm;
 
 /// 模块注册总纲文件名。以 `_` 开头，天然被 `script_loader::scan_dir` 当作辅助文件跳过，
 /// 不会被误当作可运行模块加载——它本身只是一段返回文件名列表的 Lua 代码，

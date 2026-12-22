@@ -11,6 +11,7 @@ path = "src/main.rs"
 collector-core = { path = "../collector-core" }
 collector-api = { path = "../collector-api" }
 collector-engine = { path = "../collector-engine" }
+collector-script = { path = "../collector-script" }
 # 命令行框架
 clap = { version = "4.5.28", features = ["derive"] }
 mimalloc = { workspace = true }

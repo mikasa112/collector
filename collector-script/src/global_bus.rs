@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use crate::mod_engine::{
+use crate::{
     engine::ModEngineHandle,
     introspect::{ScriptInfo, ScriptStatus},
 };

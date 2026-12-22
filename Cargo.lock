@@ -755,6 +755,7 @@ dependencies = [
  "collector-api",
  "collector-core",
  "collector-engine",
+ "collector-script",
  "log",
  "mimalloc",
  "thiserror 2.0.21",
@@ -825,29 +826,18 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "bytes",
  "chrono",
  "collector-core",
- "collector-dlt645",
  "cron",
- "futures-util",
- "libsqlite3-sys",
- "mlua",
- "notify",
  "parking_lot",
- "rumqttc",
  "serde",
  "serde_json",
  "sqlx",
  "taos",
  "thiserror 2.0.21",
  "tokio",
- "tokio-modbus",
- "tokio-serial",
- "tokio-util",
  "tracing",
  "tracing-subscriber",
- "zstd",
 ]
 
 [[package]]
@@ -869,6 +859,30 @@ dependencies = [
  "calamine",
  "cc",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "collector-script"
+version = "0.1.0"
+dependencies = [
+ "collector-core",
+ "collector-dlt645",
+ "futures-util",
+ "libsqlite3-sys",
+ "mlua",
+ "notify",
+ "rumqttc",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-modbus",
+ "tokio-serial",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "zstd",
 ]
 
 [[package]]

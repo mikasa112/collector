@@ -10,7 +10,7 @@ use mlua::{Function, Lua, RegistryKey, Table, UserData, UserDataMethods, Value};
 use rumqttc::{AsyncClient, Event, EventLoop, MqttOptions, Packet, QoS};
 use tokio::{sync::mpsc, task::JoinHandle};
 
-use crate::mod_engine::{api::mqtt::lua_to_json, engine::EngineCmd};
+use crate::{api::mqtt::lua_to_json, engine::EngineCmd};
 
 /// 订阅记录：conn_id + topic filter -> 回调，引擎级共享（一个脚本可开多个连接）
 pub struct Subscription {

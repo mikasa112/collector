@@ -1,7 +1,7 @@
 //! 模组化增强四项能力的隔离验证用例：钩子/替换、依赖声明与加载顺序、
 //! 版本兼容检查、持久化存档。
-//! 用法：cargo run -p collector-engine --example hook_dev_check
-use collector_engine::mod_engine::ScriptManager;
+//! 用法：cargo run -p collector-script --example hook_dev_check
+use collector_script::ScriptManager;
 use tokio_util::sync::CancellationToken;
 
 async fn write(dir: &std::path::Path, name: &str, content: &str) {

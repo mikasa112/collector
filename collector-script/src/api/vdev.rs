@@ -11,7 +11,7 @@ use mlua::{Function, Lua, RegistryKey, Table, UserData, UserDataMethods, Value};
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use super::dc::val_to_lua;
-use crate::mod_engine::engine::EngineCmd;
+use crate::engine::EngineCmd;
 
 /// 与 modbus_dev/can_dev 保持一致的"通讯状态"点位
 const COMM_STATUS_ID: PointId = 0xFFFF;

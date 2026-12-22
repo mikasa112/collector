@@ -1,11 +1,11 @@
 //! Lua 脚本 Modbus 连接/读写 + 注册为数据中心设备的端到端验证：
 //! 本地起一个最小 Modbus TCP 模拟从站，由 Lua 脚本连接、读取、上报点位，
 //! 并通过 `dc.dispatch` 触发 on_write 回调向从站下发。
-//! 用法：cargo run -p collector-engine --example modbus_script_check
+//! 用法：cargo run -p collector-script --example modbus_script_check
 use std::sync::{Arc, Mutex};
 
 use collector_core::{center::data_center, core::point::Val};
-use collector_engine::mod_engine::ScriptManager;
+use collector_script::ScriptManager;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,

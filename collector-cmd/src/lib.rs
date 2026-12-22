@@ -19,7 +19,7 @@ use collector_core::utils::database::{DatabaseConfig, init_database};
 use collector_core::utils::eg25::{Eg25Info, Eg25Poller};
 use collector_core::utils::taos::init_taos;
 use collector_engine::emu::core::Emu;
-use collector_engine::mod_engine::ScriptManager;
+use collector_script::ScriptManager;
 use tokio::sync::{Mutex, watch};
 use tracing::error;
 use tracing_error::ErrorLayer;
@@ -42,6 +42,10 @@ pub fn init_tracing() -> Vec<tracing_appender::non_blocking::WorkerGuard> {
     let engine_appender = tracing_appender::rolling::daily("logs", "engine");
     let (non_blocking_engine, guard_engine) = tracing_appender::non_blocking(engine_appender);
     guards.push(guard_engine);
+
+    let script_appender = tracing_appender::rolling::daily("logs", "script");
+    let (non_blocking_script, guard_script) = tracing_appender::non_blocking(script_appender);
+    guards.push(guard_script);
 
     let collector_appender = tracing_appender::rolling::daily("logs", "collector");
     let (non_blocking_collector, guard_collector) =
@@ -77,6 +81,13 @@ pub fn init_tracing() -> Vec<tracing_appender::non_blocking::WorkerGuard> {
         .with_writer(non_blocking_engine)
         .with_filter(EnvFilter::new("collector_engine=debug"));
 
+    // Lua 脚本子系统文件层
+    let script_layer = fmt::layer()
+        .with_span_events(FmtSpan::CLOSE)
+        .with_ansi(false)
+        .with_writer(non_blocking_script)
+        .with_filter(EnvFilter::new("collector_script=debug"));
+
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     let collector = Registry::default()
         .with(ErrorLayer::default())
@@ -84,6 +95,7 @@ pub fn init_tracing() -> Vec<tracing_appender::non_blocking::WorkerGuard> {
         .with(api_layer)
         .with(collector_layer)
         .with(engine_layer)
+        .with(script_layer)
         .with(fmt_layer);
     tracing::subscriber::set_global_default(collector).expect("Tracing collect error");
     guards

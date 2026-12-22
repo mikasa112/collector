@@ -8,7 +8,7 @@ use std::{
 use collector_core::{dev::can_bus::SharedCanBus, dock::mqtt::MqttOverrideStore};
 use tokio_util::sync::CancellationToken;
 
-use crate::mod_engine::{
+use crate::{
     api::db::DbPerm,
     api::store::{LuaStore, new_store},
     engine::{ModEngine, ModEngineHandle},
@@ -207,26 +207,26 @@ impl ScriptManager {
         mut self,
         script_dir: impl AsRef<std::path::Path>,
         shutdown: CancellationToken,
-    ) -> Result<(), crate::mod_engine::script_loader::LoadError> {
+    ) -> Result<(), crate::script_loader::LoadError> {
         let script_dir = script_dir.as_ref();
 
         tokio::fs::create_dir_all(script_dir)
             .await
-            .map_err(|e| crate::mod_engine::script_loader::LoadError::Io(e.to_string()))?;
+            .map_err(|e| crate::script_loader::LoadError::Io(e.to_string()))?;
 
         // 规范化为绝对路径，保证 scan_dir 和 watcher 使用同一路径格式
         let script_dir = script_dir
             .canonicalize()
-            .map_err(|e| crate::mod_engine::script_loader::LoadError::Io(e.to_string()))?;
+            .map_err(|e| crate::script_loader::LoadError::Io(e.to_string()))?;
         self.script_dir = script_dir.clone();
         self.save_dir = script_dir.join(".data");
         tokio::fs::create_dir_all(&self.save_dir)
             .await
-            .map_err(|e| crate::mod_engine::script_loader::LoadError::Io(e.to_string()))?;
+            .map_err(|e| crate::script_loader::LoadError::Io(e.to_string()))?;
 
         // 先启动 watcher，再扫描，避免扫描期间的文件变化事件丢失
         let (watcher, mut notify_rx) = watch_dir(&script_dir)
-            .map_err(|e| crate::mod_engine::script_loader::LoadError::Io(e.to_string()))?;
+            .map_err(|e| crate::script_loader::LoadError::Io(e.to_string()))?;
         let _watcher = watcher;
 
         self.manifest = Manifest::load(&script_dir).await;

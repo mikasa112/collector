@@ -1,7 +1,7 @@
 //! 跨顶层脚本事件总线（event.emit）与卸载生命周期钩子（on_unload）验证用例。
 //! a.lua 订阅 "ping" 事件与 "on_unload" 钩子；b.lua 启动后 event.emit("ping", ...) 广播。
-//! 用法：cargo run -p collector-engine --example cross_vm_dev_check
-use collector_engine::mod_engine::ScriptManager;
+//! 用法：cargo run -p collector-script --example cross_vm_dev_check
+use collector_script::ScriptManager;
 use tokio_util::sync::CancellationToken;
 
 async fn write(dir: &std::path::Path, name: &str, content: &str) {

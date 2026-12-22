@@ -11,8 +11,7 @@ use collector_core::{
 use mlua::{Lua, LuaSerdeExt};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::mod_engine::{
-    self,
+use crate::{
     api::{
         can::create_can_table,
         db::{DbPerm, create_db_table},
@@ -94,11 +93,7 @@ pub struct ModEngineHandle {
 }
 
 impl ModEngineHandle {
-    pub fn emit(
-        &self,
-        name: impl Into<String>,
-        value: serde_json::Value,
-    ) -> mod_engine::Result<()> {
+    pub fn emit(&self, name: impl Into<String>, value: serde_json::Value) -> crate::Result<()> {
         self.tx
             .send(EngineCmd::Emit {
                 name: name.into(),
@@ -107,7 +102,7 @@ impl ModEngineHandle {
             .map_err(|_| Error::EngineClosed)
     }
 
-    pub async fn load_script(&self, source: impl Into<String>) -> mod_engine::Result<()> {
+    pub async fn load_script(&self, source: impl Into<String>) -> crate::Result<()> {
         let (result_tx, result_rx) = oneshot::channel();
         self.tx
             .send(EngineCmd::LoadScript {
@@ -132,7 +127,7 @@ impl ModEngineHandle {
         req_id: u64,
         name: String,
         value: serde_json::Value,
-    ) -> mod_engine::Result<()> {
+    ) -> crate::Result<()> {
         self.tx
             .send(EngineCmd::CrossRequest {
                 req_id,
@@ -148,7 +143,7 @@ impl ModEngineHandle {
         &self,
         req_id: u64,
         result: Result<serde_json::Value, String>,
-    ) -> mod_engine::Result<()> {
+    ) -> crate::Result<()> {
         self.tx
             .send(EngineCmd::CrossResponse { req_id, result })
             .map_err(|_| Error::EngineClosed)
@@ -156,7 +151,7 @@ impl ModEngineHandle {
 
     /// 查询本引擎的运行时快照（事件/钩子订阅、定时器/协程数量、MQTT 连接/订阅）。
     /// 调用方与本引擎须是不同的 tokio 任务，否则会永久死锁——查自己应改用本地直读 Arc 的路径。
-    pub async fn introspect(&self) -> mod_engine::Result<EngineSnapshot> {
+    pub async fn introspect(&self) -> crate::Result<EngineSnapshot> {
         let (result_tx, result_rx) = oneshot::channel();
         self.tx
             .send(EngineCmd::Introspect { result_tx })
@@ -269,7 +264,7 @@ impl ModEngine {
         bus: GlobalBus,
         name: String,
         db_perm: DbPerm,
-    ) -> mod_engine::Result<(Self, ModEngineHandle)> {
+    ) -> crate::Result<(Self, ModEngineHandle)> {
         let (tx, rx) = mpsc::unbounded_channel();
         let (watch_tx, dc_changed_rx) = mpsc::unbounded_channel();
         let lua = Lua::new();
@@ -333,13 +328,13 @@ impl ModEngine {
     /// 将 `require` 的搜索路径限定到脚本目录本身，使脚本可通过
     /// `require("_utils")` 之类的方式引入同目录下的公共 .lua 模块。
     /// 被 require 的模块运行在与调用脚本相同的 Lua VM 中，可直接使用 dc/log 等全局 API。
-    fn register_require(&self, script_dir: &std::path::Path) -> mod_engine::Result<()> {
+    fn register_require(&self, script_dir: &std::path::Path) -> crate::Result<()> {
         let package: mlua::Table = self.lua.globals().get("package")?;
         package.set("path", format!("{}/?.lua", script_dir.display()))?;
         Ok(())
     }
 
-    fn register_api(&self, args: RegisterApiArgs) -> mod_engine::Result<()> {
+    fn register_api(&self, args: RegisterApiArgs) -> crate::Result<()> {
         let RegisterApiArgs {
             override_store,
             owned_topics,
@@ -393,11 +388,7 @@ impl ModEngine {
     /// `on_request`/`request` 实现跨 VM 请求-响应：`request` 只能在协程上下文调用
     /// （`task.spawn`、`event.on`/`timer`/`mqtt` 等回调，均由 `call_async`/`exec_async`
     /// 派发，内部会创建协程线程），不能在 `hook.on`/`hook.override`（同步 `call`）里用。
-    fn register_event(
-        &self,
-        bus: GlobalBus,
-        self_handle: ModEngineHandle,
-    ) -> mod_engine::Result<()> {
+    fn register_event(&self, bus: GlobalBus, self_handle: ModEngineHandle) -> crate::Result<()> {
         let globals = self.lua.globals();
         let event = self.lua.create_table()?;
         let events = self.events.clone();
@@ -515,7 +506,7 @@ impl ModEngine {
     /// 注册全局 `hook` 表：同 VM 内插件钩子机制。
     /// `hook.on` 允许多个扩展处理器（仅副作用，返回值忽略）；`hook.override` 同一钩子名只保留最后注册者（有返回值）；
     /// `hook.emit` 先同步跑完所有 `on` 处理器，再跑 `override`（有则用其返回值，无则原样返回 payload）。
-    fn register_hook(&self) -> mod_engine::Result<()> {
+    fn register_hook(&self) -> crate::Result<()> {
         let globals = self.lua.globals();
         let hook_table = self.lua.create_table()?;
 
@@ -601,7 +592,7 @@ impl ModEngine {
         Ok(())
     }
 
-    fn register_timer(&self, tx: mpsc::UnboundedSender<EngineCmd>) -> mod_engine::Result<()> {
+    fn register_timer(&self, tx: mpsc::UnboundedSender<EngineCmd>) -> crate::Result<()> {
         let globals = self.lua.globals();
         let timer = self.lua.create_table()?;
         {
@@ -639,7 +630,7 @@ impl ModEngine {
         Ok(())
     }
 
-    fn register_task(&self, tx: mpsc::UnboundedSender<EngineCmd>) -> mod_engine::Result<()> {
+    fn register_task(&self, tx: mpsc::UnboundedSender<EngineCmd>) -> crate::Result<()> {
         let globals = self.lua.globals();
 
         self.lua
@@ -666,7 +657,7 @@ impl ModEngine {
     }
 
     /// 处理单条命令，返回 true 表示应退出
-    async fn process_cmd(&mut self, cmd: EngineCmd) -> mod_engine::Result<bool> {
+    async fn process_cmd(&mut self, cmd: EngineCmd) -> crate::Result<bool> {
         match cmd {
             EngineCmd::Emit { name, value } => {
                 self.emit_inner(&name, value).await?;
@@ -729,7 +720,7 @@ impl ModEngine {
         Ok(false)
     }
 
-    async fn drain_commands(&mut self) -> mod_engine::Result<bool> {
+    async fn drain_commands(&mut self) -> crate::Result<bool> {
         loop {
             match self.rx.try_recv() {
                 Ok(cmd) => {
@@ -743,7 +734,7 @@ impl ModEngine {
         }
     }
 
-    async fn emit_inner(&self, name: &str, value: serde_json::Value) -> mod_engine::Result<()> {
+    async fn emit_inner(&self, name: &str, value: serde_json::Value) -> crate::Result<()> {
         let funcs: Vec<mlua::Function> = {
             let binding = self.events.read().unwrap();
             let Some(list) = binding.handlers.get(name) else {
@@ -767,7 +758,7 @@ impl ModEngine {
         &self,
         dev_id: &str,
         snapshot: &Arc<[DataPoint]>,
-    ) -> mod_engine::Result<()> {
+    ) -> crate::Result<()> {
         let funcs: Vec<mlua::Function> = {
             let binding = self.events.read().unwrap();
             let Some(list) = binding.handlers.get("dc:changed") else {
@@ -807,7 +798,7 @@ impl ModEngine {
         conn_id: u64,
         topic: &str,
         payload: &[u8],
-    ) -> mod_engine::Result<()> {
+    ) -> crate::Result<()> {
         let funcs: Vec<mlua::Function> = {
             let subs = self.mqtt_subs.lock().unwrap();
             subs.iter()
@@ -837,7 +828,7 @@ impl ModEngine {
         &self,
         dev_id: &str,
         points: &[collector_core::core::point::DownDataPoint],
-    ) -> mod_engine::Result<()> {
+    ) -> crate::Result<()> {
         let func: Option<mlua::Function> = {
             let vdevs = self.vdevs.lock().unwrap();
             vdevs
@@ -866,7 +857,7 @@ impl ModEngine {
         from: ModEngineHandle,
         name: String,
         value: serde_json::Value,
-    ) -> mod_engine::Result<()> {
+    ) -> crate::Result<()> {
         let func: Option<mlua::Function> = {
             let binding = self.requests.read().unwrap();
             binding
@@ -896,7 +887,7 @@ impl ModEngine {
         &self,
         req_id: u64,
         result: Result<serde_json::Value, String>,
-    ) -> mod_engine::Result<()> {
+    ) -> crate::Result<()> {
         let pending: mlua::Table = self.lua.globals().get("__pending_responses")?;
         let entry = self.lua.create_table()?;
         match result {
@@ -933,7 +924,7 @@ impl ModEngine {
     /// `run()` 循环内某个协程同步调用的，此时循环正阻塞在这次调用上，不会再回去 `self.rx.recv()`
     /// 处理刚发给自己的命令，会永久死锁，且这个死锁发生在 `.await` 一个 channel 上，不是死循环执行
     /// 指令，全局指令钩子超时保护完全捕捉不到。查询**别的**脚本才走命令队列 + oneshot 往返。
-    fn register_sys(&self, bus: GlobalBus, own_name: String) -> mod_engine::Result<()> {
+    fn register_sys(&self, bus: GlobalBus, own_name: String) -> crate::Result<()> {
         let globals = self.lua.globals();
         let sys = self.lua.create_table()?;
 
@@ -1031,7 +1022,7 @@ impl ModEngine {
         }
     }
 
-    async fn drain_dc_changes(&mut self) -> mod_engine::Result<()> {
+    async fn drain_dc_changes(&mut self) -> crate::Result<()> {
         let mut msgs = vec![];
         while let Ok(msg) = self.dc_changed_rx.try_recv() {
             msgs.push(msg);
@@ -1043,7 +1034,7 @@ impl ModEngine {
     }
 
     /// 异步运行直到收到 Shutdown 命令或 sender 全部 drop
-    pub async fn run(mut self) -> mod_engine::Result<()> {
+    pub async fn run(mut self) -> crate::Result<()> {
         loop {
             if self.drain_commands().await? {
                 break;

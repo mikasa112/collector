@@ -192,7 +192,7 @@ EMU 内部只有一种口径，叫 **EMU 口径：正充负放**。`pcs_active_p
 | API（`collector-api/src/services/data.rs` 的 `DataService::set`） | 允许 | 禁止，返回403；仅 emu 控制源点位（id 9）例外，否则无北向时无法切回本地 |
 | 北向Modbus（`dock/modbus/server.rs`） | 忽略 | 允许 |
 | 北向MQTT下发（`dock/mqtt/client.rs`） | 忽略 | 允许 |
-| 脚本引擎 `dc.dispatch`（`mod_engine/api/dc.rs`） | 报错拒绝 | 允许 |
+| 脚本引擎 `dc.dispatch`（`collector-script/src/api/dc.rs`） | 报错拒绝 | 允许 |
 | 北向IEC104 对总有功/无功设定（点位 18、19，仅协调控制开启时） | 否定确认 | 允许 |
 
   - **运行模式（点位8）例外**：不论本地/远程，四个通道都允许修改运行模式（判定见 `collector-core/src/runtime/emu.rs` 的 `is_run_mode_point` / `is_run_mode_down`）。

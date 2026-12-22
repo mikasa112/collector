@@ -1,7 +1,7 @@
 //! 脚本死循环/超时保护验证用例：event.on 处理器里写一个 `while true do end` 死循环，
 //! 验证全局指令钩子能中断它并报错，而不会卡死整个引擎/进程。
-//! 用法：cargo run -p collector-engine --example runaway_script_check
-use collector_engine::mod_engine::ScriptManager;
+//! 用法：cargo run -p collector-script --example runaway_script_check
+use collector_script::ScriptManager;
 use tokio_util::sync::CancellationToken;
 
 async fn write(dir: &std::path::Path, name: &str, content: &str) {

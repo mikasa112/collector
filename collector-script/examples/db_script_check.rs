@@ -1,7 +1,7 @@
 //! Lua `db` API 隔离验证：用 data.db 的临时副本，检验表权限、只读/写分离、事务、操作日志。
-//! 用法：cargo run -p collector-engine --example db_script_check
+//! 用法：cargo run -p collector-script --example db_script_check
 use collector_core::utils::database::{DatabaseConfig, init_database};
-use collector_engine::mod_engine::ScriptManager;
+use collector_script::ScriptManager;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::main]

@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use mlua::{Function, RegistryKey, Thread};
 use tokio::time::Instant;
 
-use crate::mod_engine::{
+use crate::{
     budget::Budget,
     errors::SchedulerError,
     timer_task::{CoroTask, TimerTask},
@@ -106,7 +106,7 @@ impl Scheduler {
     }
 
     /// 驱动一次调度：执行所有到期的回调任务和协程任务
-    pub async fn tick(&mut self, lua: &mlua::Lua) -> crate::mod_engine::Result<()> {
+    pub async fn tick(&mut self, lua: &mlua::Lua) -> crate::Result<()> {
         let now = Instant::now();
 
         // 驱动回调定时器

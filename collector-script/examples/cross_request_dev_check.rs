@@ -1,7 +1,7 @@
 //! 跨 VM 请求-响应验证用例：脚本 A 通过 event.request 向脚本 B 发请求并等待其响应；
 //! 另外验证向不存在的目标发请求会很快报错，而不是死等到默认超时（5000ms）。
-//! 用法：cargo run -p collector-engine --example cross_request_dev_check
-use collector_engine::mod_engine::ScriptManager;
+//! 用法：cargo run -p collector-script --example cross_request_dev_check
+use collector_script::ScriptManager;
 use tokio_util::sync::CancellationToken;
 
 async fn write(dir: &std::path::Path, name: &str, content: &str) {

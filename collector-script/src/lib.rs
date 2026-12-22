@@ -1,3 +1,6 @@
+//! Lua 脚本子系统：VM、调度、事件、热更新和采集器宿主 API。
+//! 由应用层独立启动，不依赖 collector-engine。
+
 mod api;
 mod budget;
 mod engine;
