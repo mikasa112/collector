@@ -1,97 +1,33 @@
-//! # DataCenter - 数据中心模块
+//! 设备点位缓存、变化订阅与下行队列转发。
 //!
-//! 这是一个高性能的数据采集中心，用于管理多个设备的数据点（DataPoint）。
-//!
-//! ## 核心功能
-//!
-//! 1. **数据摄入（Ingest）**：接收并缓存来自各个设备的数据点
-//! 2. **数据查询（Read）**：支持单点查询、批量查询和全量查询
-//! 3. **数据下发（Dispatch）**：将控制指令下发到设备
-//! 4. **数据订阅（Subscribe）**：实时推送数据变化通知
-//!
-//! ## 架构设计
-//!
-//! ```text
-//! DataCenter
-//! ├── devices: DashMap<DeviceId, DeviceCache>  // 设备缓存映射
-//! │   └── DeviceCache
-//! │       ├── latest_by_id: HashMap           // 最新数据点索引
-//! │       ├── snapshot: Arc<[DataPoint]>      // 排序后的快照（零拷贝）
-//! │       ├── version: u64                    // 数据版本号
-//! │       ├── snapshot_version: u64           // 快照版本号
-//! │       └── update_tx: watch::Sender        // 数据更新通知发送器
-//! └── downlinks: DashMap<DeviceId, Sender>    // 下行通道映射
-//! ```
-//!
-//! ## 性能优化
-//!
-//! - **并发安全**：使用 DashMap 实现无锁并发访问
-//! - **读写分离**：使用 RwLock 优化读多写少场景
-//! - **快照缓存**：避免重复排序和克隆
-//! - **零拷贝**：使用 Arc 共享数据
-//! - **变化检测**：只在数值或元数据实际变化时更新版本号和推送通知
+//! 每台设备独立加锁；按 ID 排序的快照按需构建并通过 Arc 共享。
+//! 点值或元数据变化时使快照失效，仅有订阅者时立即重建并通知。
 
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::Arc;
 
 use ahash::AHashMap;
-
-use dashmap::DashMap;
+use dashmap::{DashMap, mapref::entry::Entry};
+use parking_lot::RwLock;
 use tokio::sync::watch;
-use tracing::warn;
 
 use crate::{
     center::{DataCenterError, DownlinkSender},
     core::point::{DataPoint, DownDataPoint, PointId},
-    dispatch::{DispatchInterceptor, PointReader},
 };
 
-/// 数据中心主结构
-///
-/// 负责管理多个设备的数据点缓存和下行通道
 pub struct DataCenter {
-    /// 下行通道映射：设备ID -> 下行数据发送器
-    /// 用于将控制指令下发到设备
     downlinks: DashMap<String, DownlinkSender>,
-
-    /// 设备缓存映射：设备ID -> 设备缓存
-    /// 使用 Arc<RwLock> 实现多线程安全的读写访问
     devices: DashMap<String, Arc<RwLock<DeviceCache>>>,
-
-    /// 下发前拦截器链：由外部业务模块注册，`DataCenter` 不关心其具体规则
-    dispatch_interceptors: RwLock<Vec<Arc<dyn DispatchInterceptor>>>,
 }
 
 impl DataCenter {
-    /// 创建新的数据中心实例
-    ///
-    /// # 参数
-    /// * `dev_len` - 预期的设备数量，用于预分配容量
     pub fn new(dev_len: usize) -> Self {
         Self {
             downlinks: DashMap::with_capacity(dev_len),
             devices: DashMap::with_capacity(dev_len),
-            dispatch_interceptors: RwLock::new(Vec::new()),
         }
     }
 
-    /// 注册一个下发前拦截器
-    ///
-    /// 业务模块通过实现
-    /// [`DispatchInterceptor`] 并调用本方法接入下发流程，`DataCenter`
-    /// 本身不感知任何具体业务规则，只负责按注册顺序依次调用。
-    ///
-    /// 通常只在启动阶段调用一次，运行期高频访问的是 `dispatch`。
-    pub fn register_dispatch_interceptor(&self, interceptor: Arc<dyn DispatchInterceptor>) {
-        let mut interceptors = self
-            .dispatch_interceptors
-            .write()
-            .unwrap_or_else(|err| err.into_inner());
-        interceptors.push(interceptor);
-    }
-
-    /// 获取或创建设备缓存
-    ///
-    /// 如果设备不存在，会自动创建一个新的缓存
     fn get_or_create_device(&self, dev_id: &str) -> Arc<RwLock<DeviceCache>> {
         self.devices
             .entry(dev_id.to_owned())
@@ -99,396 +35,175 @@ impl DataCenter {
             .clone()
     }
 
-    /// 获取所有设备ID列表
     pub fn dev_ids(&self) -> Vec<String> {
-        self.devices.iter().map(|it| it.key().to_owned()).collect()
+        self.devices.iter().map(|it| it.key().clone()).collect()
     }
 
-    /// 获取设备缓存的读锁
-    ///
-    /// 如果锁被污染（poisoned），会自动恢复并记录警告
-    fn read_cache<'a>(
-        device: &'a Arc<RwLock<DeviceCache>>,
-        dev_id: &str,
-    ) -> RwLockReadGuard<'a, DeviceCache> {
-        match device.read() {
-            Ok(cache) => cache,
-            Err(err) => {
-                warn!("[{}] device cache read lock poisoned, recovering", dev_id);
-                err.into_inner()
-            }
-        }
-    }
-
-    /// 获取设备缓存的写锁
-    ///
-    /// 如果锁被污染（poisoned），会自动恢复并记录警告
-    fn write_cache<'a>(
-        device: &'a Arc<RwLock<DeviceCache>>,
-        dev_id: &str,
-    ) -> RwLockWriteGuard<'a, DeviceCache> {
-        match device.write() {
-            Ok(cache) => cache,
-            Err(err) => {
-                warn!("[{}] device cache write lock poisoned, recovering", dev_id);
-                err.into_inner()
-            }
-        }
-    }
-
-    /// 摄入数据点
-    ///
-    /// 接收来自设备的数据点，更新缓存并通知订阅者
-    ///
-    /// # 性能优化
-    /// - 只在数值或元数据实际变化时更新版本号
-    /// - 只在有订阅者时才构建快照
-    /// - 使用点位比较避免无效更新
+    /// 合并点位；相同值和元数据不会触发通知，空批次仍会注册设备缓存。
     pub fn ingest(&self, dev_id: &str, points: Vec<DataPoint>) {
         let device = self.get_or_create_device(dev_id);
-        let mut cache = Self::write_cache(&device, dev_id);
-
+        let mut cache = device.write();
         let mut changed = false;
-
-        // 遍历所有数据点，只更新数值或元数据发生变化的点
         for point in points {
-            let point_id = point.id;
-            match cache.latest_by_id.get(&point_id) {
-                // 元数据也参与比较，确保配置更新后旧引用可以释放。
-                Some(old) if old == &point => {}
-                // 如果点位不同或点不存在，更新缓存
-                _ => {
-                    if let Some(old) = cache.latest_by_id.remove(&point_id) {
-                        if cache.by_key.get(old.key.as_ref()) == Some(&point_id) {
-                            cache.by_key.remove(old.key.as_ref());
-                        }
-                        if cache.by_name.get(old.name.as_ref()) == Some(&point_id) {
-                            cache.by_name.remove(old.name.as_ref());
-                        }
-                    }
-                    // 更新索引
-                    cache.by_key.insert(point.key.clone(), point_id);
-                    cache.by_name.insert(point.name.clone(), point_id);
-                    cache.latest_by_id.insert(point_id, point);
-                    changed = true;
-                }
-            }
+            changed |= cache.update(point);
         }
-
-        if changed {
-            // 递增版本号
-            cache.version = cache.version.wrapping_add(1);
-            // 通过借用快速拿到 tx 并克隆，随后立即释放对 cache 的不可变借用
-            let active_tx = cache.update_tx.as_ref().and_then(|tx| {
-                if tx.receiver_count() == 0 {
-                    None // 没订阅者了
-                } else {
-                    Some(tx.clone()) // 还有订阅者，克隆一个通道发送端
-                }
-            });
-            // 根据 active_tx 的状态来分流
-            match active_tx {
-                None => {
-                    // 进到这里有两种可能：
-                    // a) 本来 update_tx 就是 None
-                    // b) receiver_count 为 0
-                    // 如果原本有 tx 但没订阅者了，顺手把它抹掉清理掉
-                    if cache.update_tx.is_some() {
-                        cache.update_tx = None;
-                    }
-                }
-                Some(tx) => {
-                    // 此时 tx 是一个独立的变量，与 cache 没有任何借用瓜葛了！
-                    // 我们可以安全地以可变借用访问 cache 里的所有字段
-                    let mut points: Vec<DataPoint> = cache.latest_by_id.values().cloned().collect();
-                    points.sort_by_key(|point| point.id);
-                    let snapshot: Arc<[DataPoint]> = Arc::from(points.into_boxed_slice());
-
-                    // 更新缓存快照（尽情修改，不会报错）
-                    cache.snapshot = snapshot.clone();
-                    cache.snapshot_version = cache.version;
-
-                    // 发送更新
-                    let _ = tx.send(snapshot);
-                }
-            }
+        if !changed {
+            return;
+        }
+        cache.snapshot = None;
+        if let Some(tx) = cache.update_tx.take().filter(|tx| tx.receiver_count() > 0) {
+            // 即使最后一个订阅者此时退出，也保留最新值供后续订阅读取。
+            tx.send_replace(cache.snapshot());
+            cache.update_tx = Some(tx);
         }
     }
 
-    /// 下发数据点到设备
-    ///
-    /// 下发前依次交给已注册的拦截器检查/改写点位（参见
-    /// `register_dispatch_interceptor`），再将控制指令通过下行通道直接
-    /// 转发给设备驱动，由驱动负责解析 PointRef。
+    fn downlink(&self, dev_id: &str) -> Result<DownlinkSender, DataCenterError> {
+        self.downlinks
+            .get(dev_id)
+            .map(|sender| sender.clone())
+            .ok_or_else(|| DataCenterError::NotFoundDevError(dev_id.to_owned()))
+    }
+
+    /// 等待队列容量后下发；成功仅表示入队，不代表设备执行成功。
     pub async fn dispatch(
         &self,
         dev_id: &str,
-        mut points: Vec<DownDataPoint>,
+        points: Vec<DownDataPoint>,
     ) -> Result<(), DataCenterError> {
-        {
-            let interceptors = self
-                .dispatch_interceptors
-                .read()
-                .unwrap_or_else(|err| err.into_inner());
-            for interceptor in interceptors.iter() {
-                interceptor.intercept(dev_id, &mut points, self);
-            }
-        }
-
-        let sender = self
-            .downlinks
-            .get(dev_id)
-            .ok_or_else(|| DataCenterError::NotFoundDevError(dev_id.to_owned()))?
-            .clone();
-        sender.send(points).await.map_err(Into::into)
+        self.downlink(dev_id)?
+            .send(points)
+            .await
+            .map_err(Into::into)
     }
 
-    /// Remove only the downlink owned by the caller, never a replacement registration.
-    pub fn detach_owned_downlink(&self, dev_id: &str, sender: &crate::center::DownlinkSender) {
-        self.downlinks
-            .remove_if(dev_id, |_, current| current.same_channel(sender));
-    }
-
-    /// Nonblocking admission to a device queue. Success does not confirm device execution.
+    /// 非阻塞下发；队列已满或关闭时返回错误。
     pub fn try_dispatch(
         &self,
         dev_id: &str,
-        mut points: Vec<DownDataPoint>,
+        points: Vec<DownDataPoint>,
     ) -> Result<(), DataCenterError> {
-        let sender = self
-            .downlinks
-            .get(dev_id)
-            .ok_or_else(|| DataCenterError::NotFoundDevError(dev_id.to_owned()))?
-            .clone();
-        // Reserve before running interceptors, so a full queue has no interceptor side effects.
-        let permit = sender
-            .try_reserve()
-            .map_err(|e| DataCenterError::SendError(e.to_string()))?;
-        for interceptor in self
-            .dispatch_interceptors
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-        {
-            interceptor.intercept(dev_id, &mut points, self);
-        }
-        permit.send(points);
-        Ok(())
+        self.downlink(dev_id)?
+            .try_send(points)
+            .map_err(|e| DataCenterError::SendError(e.to_string()))
     }
 
-    /// 读取单个数据点
-    ///
-    /// # 返回
-    /// - `Some(DataPoint)` - 如果数据点存在
-    /// - `None` - 如果设备或数据点不存在
-    pub fn read(&self, dev_id: &str, point_id: PointId) -> Option<DataPoint> {
-        let device = self.devices.get(dev_id)?;
-        let cache = Self::read_cache(&device, dev_id);
-        cache.latest_by_id.get(&point_id).cloned()
-    }
-
-    pub fn read_by_key(&self, dev_id: &str, key: &str) -> Option<DataPoint> {
-        let device = self.devices.get(dev_id)?;
-        let cache = Self::read_cache(&device, dev_id);
-        let point_id = cache.by_key.get(key).copied()?;
-        cache.latest_by_id.get(&point_id).cloned()
-    }
-
-    /// 批量读取多个数据点
-    ///
-    /// # 返回
-    /// 存在的数据点列表（不存在的点会被过滤掉）
-    pub fn read_many(&self, dev_id: &str, point_ids: &[PointId]) -> Vec<DataPoint> {
-        let Some(device) = self.devices.get(dev_id) else {
-            return Vec::new();
-        };
-
-        let cache = Self::read_cache(&device, dev_id);
-
-        point_ids
-            .iter()
-            .filter_map(|point_id| cache.latest_by_id.get(point_id).cloned())
-            .collect()
-    }
-
-    /// 读取指定 id 范围内的数据点
-    ///
-    /// 范围为闭区间 `[start_id, end_id]`，例如 `read_range(dev_id, 500, 2000)`
-    /// 会返回 id 在 500 到 2000（含两端）之间的所有数据点。
-    ///
-    /// # 性能优化
-    /// - 复用 `read_all` 的排序快照，通过二分查找定位范围边界
-    pub fn read_range(&self, dev_id: &str, start_id: PointId, end_id: PointId) -> Vec<DataPoint> {
-        if start_id > end_id {
-            return Vec::new();
-        }
-
-        let snapshot = self.read_all(dev_id);
-        let start_idx = snapshot.partition_point(|point| point.id < start_id);
-        let end_idx = snapshot.partition_point(|point| point.id <= end_id);
-
-        snapshot[start_idx..end_idx].to_vec()
-    }
-
-    /// 读取设备的所有数据点
-    ///
-    /// # 性能优化
-    /// - 使用快照缓存避免重复排序
-    /// - 先尝试读锁，只在需要时才升级为写锁
-    /// - 返回 Arc 实现零拷贝共享
-    ///
-    /// # 返回
-    /// 按 PointId 排序的数据点快照
-    pub fn read_all(&self, dev_id: &str) -> Arc<[DataPoint]> {
-        let Some(device) = self.devices.get(dev_id) else {
-            return Arc::from([]);
-        };
-
-        // 先尝试使用读锁获取快照
-        {
-            let cache = Self::read_cache(&device, dev_id);
-            if cache.snapshot_version == cache.version {
-                return cache.snapshot.clone();
-            }
-        }
-
-        // 快照过期，需要重建
-        let mut cache = Self::write_cache(&device, dev_id);
-
-        if cache.snapshot_version != cache.version {
-            let mut points: Vec<DataPoint> = cache.latest_by_id.values().cloned().collect();
-            points.sort_by_key(|point| point.id);
-            cache.snapshot = Arc::from(points.into_boxed_slice());
-            cache.snapshot_version = cache.version;
-        }
-
-        cache.snapshot.clone()
-    }
-
-    /// 判断设备是否已注册下行通道
     pub fn has_downlink(&self, dev_id: &str) -> bool {
         self.downlinks.contains_key(dev_id)
     }
 
-    /// 附加下行通道
-    ///
-    /// 为设备注册一个下行数据发送器，用于接收控制指令
-    ///
-    /// # 错误
-    /// - `DevHasRegister` - 如果设备已经注册了下行通道
+    /// 注册下行通道，拒绝覆盖已有注册。
     pub fn attach_downlink(&self, dev_id: &str, tx: DownlinkSender) -> Result<(), DataCenterError> {
-        use dashmap::mapref::entry::Entry as DashEntry;
-
         match self.downlinks.entry(dev_id.to_owned()) {
-            DashEntry::Vacant(v) => {
-                v.insert(tx);
+            Entry::Vacant(entry) => {
+                entry.insert(tx);
                 Ok(())
             }
-            DashEntry::Occupied(_) => Err(DataCenterError::DevHasRegister(dev_id.to_owned())),
+            Entry::Occupied(_) => Err(DataCenterError::DevHasRegister(dev_id.to_owned())),
         }
     }
 
-    /// 分离下行通道
-    ///
-    /// 移除设备的下行数据发送器
     pub fn detach_downlink(&self, dev_id: &str) {
         self.downlinks.remove(dev_id);
     }
 
-    /// 订阅指定设备的数据更新
-    ///
-    /// 返回一个 watch::Receiver，当设备数据有更新时会收到新的快照。
-    /// 只在数据实际变化时才会推送，避免重复通知。
-    ///
-    /// # 参数
-    /// * `dev_id` - 设备ID
-    ///
-    /// # 返回
-    /// - `Some(Receiver)` - 订阅成功，返回接收器
-    /// - `None` - 设备不存在
-    ///
-    /// # 使用示例
-    /// ```rust,ignore
-    /// let mut rx = center.subscribe("device-1").expect("设备不存在");
-    ///
-    /// // 监听数据更新
-    /// while rx.changed().await.is_ok() {
-    ///     let snapshot = rx.borrow_and_update();
-    ///     // 处理更新的数据
-    /// }
-    /// ```
+    /// 只移除调用方持有的通道，避免旧任务清理时删除新注册。
+    pub fn detach_owned_downlink(&self, dev_id: &str, sender: &DownlinkSender) {
+        self.downlinks
+            .remove_if(dev_id, |_, current| current.same_channel(sender));
+    }
+
+    pub fn read(&self, dev_id: &str, point_id: PointId) -> Option<DataPoint> {
+        let device = self.devices.get(dev_id)?;
+        device.read().latest_by_id.get(&point_id).cloned()
+    }
+
+    pub fn read_by_key(&self, dev_id: &str, key: &str) -> Option<DataPoint> {
+        let device = self.devices.get(dev_id)?;
+        let cache = device.read();
+        let point_id = cache.by_key.get(key)?;
+        cache.latest_by_id.get(point_id).cloned()
+    }
+
+    /// 按输入顺序返回存在的点位，忽略不存在的 ID。
+    pub fn read_many(&self, dev_id: &str, point_ids: &[PointId]) -> Vec<DataPoint> {
+        let Some(device) = self.devices.get(dev_id) else {
+            return Vec::new();
+        };
+        let cache = device.read();
+        point_ids
+            .iter()
+            .filter_map(|id| cache.latest_by_id.get(id).cloned())
+            .collect()
+    }
+
+    /// 返回闭区间 [start_id, end_id] 内按 ID 排序的点位。
+    pub fn read_range(&self, dev_id: &str, start_id: PointId, end_id: PointId) -> Vec<DataPoint> {
+        if start_id > end_id {
+            return Vec::new();
+        }
+        let snapshot = self.read_all(dev_id);
+        let start = snapshot.partition_point(|point| point.id < start_id);
+        let end = snapshot.partition_point(|point| point.id <= end_id);
+        snapshot[start..end].to_vec()
+    }
+
+    /// 返回按 ID 排序的共享快照；仅在缓存失效时获取写锁重建。
+    pub fn read_all(&self, dev_id: &str) -> Arc<[DataPoint]> {
+        let Some(device) = self.devices.get(dev_id) else {
+            return Arc::from([]);
+        };
+        if let Some(snapshot) = &device.read().snapshot {
+            return snapshot.clone();
+        }
+        device.write().snapshot()
+    }
+
+    /// 订阅当前快照及后续变化；不存在的设备返回 None。
     pub fn subscribe(&self, dev_id: &str) -> Option<watch::Receiver<Arc<[DataPoint]>>> {
         let device = self.devices.get(dev_id)?;
-        let mut cache = Self::write_cache(&device, dev_id);
-
-        // 如果还没有 sender，创建一个
-        if cache.update_tx.is_none() {
-            // 确保 snapshot 是最新的
-            if cache.snapshot_version != cache.version {
-                let mut points: Vec<DataPoint> = cache.latest_by_id.values().cloned().collect();
-                points.sort_by_key(|point| point.id);
-                cache.snapshot = Arc::from(points.into_boxed_slice());
-                cache.snapshot_version = cache.version;
-            }
-
-            let (tx, _rx) = watch::channel(cache.snapshot.clone());
-            cache.update_tx = Some(tx);
+        let mut cache = device.write();
+        if let Some(tx) = &cache.update_tx {
+            return Some(tx.subscribe());
         }
-
-        Some(cache.update_tx.as_ref().unwrap().subscribe())
+        let (tx, rx) = watch::channel(cache.snapshot());
+        cache.update_tx = Some(tx);
+        Some(rx)
     }
 }
 
-impl PointReader for DataCenter {
-    fn read(&self, dev_id: &str, point_id: PointId) -> Option<DataPoint> {
-        self.read(dev_id, point_id)
-    }
-}
-
-/// 设备缓存结构
-///
-/// 存储单个设备的所有数据点，使用双层缓存策略优化性能
+#[derive(Default)]
 struct DeviceCache {
-    /// 数据点索引：PointId -> DataPoint
-    /// 用于快速查询单个或多个数据点
     latest_by_id: AHashMap<PointId, DataPoint>,
-
-    /// Key 到 PointId 的索引
-    /// 用于通过 key 快速查找数据点
     by_key: AHashMap<Arc<str>, PointId>,
-
-    /// Name 到 PointId 的索引
-    /// 用于通过 name 快速查找数据点
-    by_name: AHashMap<Arc<str>, PointId>,
-
-    /// 排序后的数据点快照（按 PointId 排序）
-    /// 使用 Arc 实现零拷贝共享
-    snapshot: Arc<[DataPoint]>,
-
-    /// 数据版本号
-    /// 每次数据变化时递增，用于检测数据是否更新
-    version: u64,
-
-    /// 快照版本号
-    /// 记录快照对应的数据版本，用于判断快照是否需要重建
-    snapshot_version: u64,
-
-    /// 数据更新通知发送器
-    /// 用于向订阅者推送数据变化通知
+    /// None 表示快照尚未构建或已失效。
+    snapshot: Option<Arc<[DataPoint]>>,
     update_tx: Option<watch::Sender<Arc<[DataPoint]>>>,
 }
 
-impl Default for DeviceCache {
-    fn default() -> Self {
-        Self {
-            latest_by_id: AHashMap::new(),
-            by_key: AHashMap::new(),
-            by_name: AHashMap::new(),
-            snapshot: Arc::from([]),
-            version: 0,
-            snapshot_version: 0,
-            update_tx: None,
+impl DeviceCache {
+    fn update(&mut self, point: DataPoint) -> bool {
+        if self.latest_by_id.get(&point.id) == Some(&point) {
+            return false;
         }
+        if let Some(old) = self.latest_by_id.get(&point.id)
+            && self.by_key.get(old.key.as_ref()) == Some(&point.id)
+        {
+            self.by_key.remove(old.key.as_ref());
+        }
+        self.by_key.insert(point.key.clone(), point.id);
+        self.latest_by_id.insert(point.id, point);
+        true
+    }
+
+    fn snapshot(&mut self) -> Arc<[DataPoint]> {
+        self.snapshot
+            .get_or_insert_with(|| {
+                let mut points: Vec<_> = self.latest_by_id.values().cloned().collect();
+                points.sort_unstable_by_key(|point| point.id);
+                points.into()
+            })
+            .clone()
     }
 }
 
@@ -497,7 +212,10 @@ mod tests {
     use std::sync::Arc;
 
     use super::DataCenter;
-    use crate::core::point::{DataPoint, Val};
+    use crate::{
+        center::DataCenterError,
+        core::point::{DataPoint, DownDataPoint, Val},
+    };
 
     fn point(id: u32, value: u8) -> DataPoint {
         DataPoint {
@@ -529,13 +247,11 @@ mod tests {
         center.ingest("metadata-test", vec![replacement]);
         let current = center.read_all("metadata-test");
         assert_eq!(current[0].key.as_ref(), "new-key");
-        let device = center.get_or_create_device("metadata-test");
-        {
-            let cache = DataCenter::read_cache(&device, "metadata-test");
-            assert!(!cache.by_key.contains_key("old-key"));
-            assert!(!cache.by_name.contains_key("old-name"));
-            assert_eq!(cache.by_key.get("new-key"), Some(&1));
-        }
+        assert!(center.read_by_key("metadata-test", "old-key").is_none());
+        assert_eq!(
+            center.read_by_key("metadata-test", "new-key").unwrap().id,
+            1
+        );
         assert!(old_key.upgrade().is_some());
         drop(snapshot);
         assert!(old_key.upgrade().is_none());
@@ -622,5 +338,141 @@ mod tests {
         let second = center.read_all("dev-1");
 
         assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    #[test]
+    fn subscriptions_share_current_snapshot_and_only_notify_on_changes() {
+        let center = DataCenter::new(1);
+        center.ingest("dev", vec![point(2, 2), point(1, 1)]);
+        let mut rx = center.subscribe("dev").unwrap();
+        assert!(Arc::ptr_eq(&rx.borrow(), &center.read_all("dev")));
+        assert!(!rx.has_changed().unwrap());
+        center.ingest("dev", vec![point(1, 1)]);
+        assert!(!rx.has_changed().unwrap());
+
+        let mut updated = point(1, 1);
+        updated.unit = Some("V".into());
+        center.ingest("dev", vec![updated]);
+        assert!(rx.has_changed().unwrap());
+        let snapshot = rx.borrow_and_update().clone();
+        assert_eq!(snapshot[0].unit.as_deref(), Some("V"));
+        assert!(Arc::ptr_eq(&snapshot, &center.read_all("dev")));
+        assert!(Arc::ptr_eq(
+            &snapshot,
+            &center.subscribe("dev").unwrap().borrow()
+        ));
+
+        center.ingest("dev", vec![point(2, 9)]);
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(rx.borrow_and_update()[1].value, Val::U8(9));
+    }
+
+    #[test]
+    fn resubscribe_after_receivers_leave_reads_latest_data() {
+        let center = DataCenter::new(1);
+        center.ingest("dev", vec![point(1, 1)]);
+        drop(center.subscribe("dev").unwrap());
+        let rx = center.subscribe("dev").unwrap();
+        assert_eq!(rx.borrow()[0].value, Val::U8(1));
+        drop(rx);
+        center.ingest("dev", vec![point(1, 2)]);
+        let snapshot = center.read_all("dev");
+        let rx = center.subscribe("dev").unwrap();
+        assert_eq!(rx.borrow()[0].value, Val::U8(2));
+        assert!(Arc::ptr_eq(&snapshot, &rx.borrow()));
+        assert!(!rx.has_changed().unwrap());
+    }
+
+    #[test]
+    fn missing_devices_and_empty_batches_remain_distinct() {
+        let center = DataCenter::new(1);
+        assert!(center.subscribe("dev").is_none());
+        assert!(center.read("dev", 1).is_none());
+        assert!(center.read_by_key("dev", "p").is_none());
+        assert!(center.read_many("dev", &[1]).is_empty());
+        assert!(center.read_all("dev").is_empty());
+        assert!(center.dev_ids().is_empty());
+        center.ingest("dev", vec![]);
+        let rx = center.subscribe("dev").unwrap();
+        assert!(rx.borrow().is_empty());
+        assert_eq!(center.dev_ids(), vec!["dev"]);
+        center.ingest("dev", vec![point(1, 1), point(2, 2)]);
+        assert!(rx.has_changed().unwrap());
+        let ids: Vec<_> = center
+            .read_many("dev", &[2, 999, 1, 2])
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(ids, [2, 1, 2]);
+    }
+
+    #[test]
+    fn renaming_point_does_not_remove_another_points_key() {
+        let center = DataCenter::new(1);
+        center.ingest("dev", vec![point(1, 1), point(2, 2)]);
+        let mut renamed = point(1, 3);
+        renamed.key = "new".into();
+        center.ingest("dev", vec![renamed]);
+        assert_eq!(center.read_by_key("dev", "p").unwrap().id, 2);
+        assert_eq!(center.read_by_key("dev", "new").unwrap().id, 1);
+    }
+
+    #[test]
+    fn downlink_admission_handles_full_closed_and_replaced_channels() {
+        let center = DataCenter::new(1);
+        assert!(matches!(
+            center.try_dispatch("dev", vec![]),
+            Err(DataCenterError::NotFoundDevError(_))
+        ));
+        let (old_tx, mut old_rx) = tokio::sync::mpsc::channel(1);
+        center.attach_downlink("dev", old_tx.clone()).unwrap();
+        let (new_tx, new_rx) = tokio::sync::mpsc::channel(1);
+        assert!(matches!(
+            center.attach_downlink("dev", new_tx.clone()),
+            Err(DataCenterError::DevHasRegister(_))
+        ));
+        center
+            .try_dispatch("dev", vec![DownDataPoint::by_id(1, Val::U8(7))])
+            .unwrap();
+        assert!(matches!(
+            center.try_dispatch("dev", vec![]),
+            Err(DataCenterError::SendError(_))
+        ));
+        assert_eq!(old_rx.try_recv().unwrap()[0].value, Val::U8(7));
+        center.detach_downlink("dev");
+        center.attach_downlink("dev", new_tx.clone()).unwrap();
+        center.detach_owned_downlink("dev", &old_tx);
+        assert!(center.has_downlink("dev"));
+        drop(new_rx);
+        assert!(matches!(
+            center.try_dispatch("dev", vec![]),
+            Err(DataCenterError::SendError(_))
+        ));
+        center.detach_owned_downlink("dev", &new_tx);
+        assert!(!center.has_downlink("dev"));
+    }
+
+    #[tokio::test]
+    async fn dispatch_waits_for_capacity_and_reports_closed_channels() {
+        use futures::FutureExt;
+        let center = DataCenter::new(1);
+        assert!(matches!(
+            center.dispatch("dev", vec![]).await,
+            Err(DataCenterError::NotFoundDevError(_))
+        ));
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        center.attach_downlink("dev", tx).unwrap();
+        center.try_dispatch("dev", vec![]).unwrap();
+        let pending = center.dispatch("dev", vec![DownDataPoint::by_id(1, Val::U8(9))]);
+        tokio::pin!(pending);
+        assert!(pending.as_mut().now_or_never().is_none());
+        rx.recv().await.unwrap();
+        pending.await.unwrap();
+        assert_eq!(rx.recv().await.unwrap()[0].value, Val::U8(9));
+        drop(rx);
+        assert!(matches!(
+            center.dispatch("dev", vec![]).await,
+            Err(DataCenterError::SendError(_))
+        ));
     }
 }
