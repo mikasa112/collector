@@ -3,6 +3,8 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import {
   ApiError,
   getConfig,
+  getConfigState,
+  type ConfigState,
   getStatus,
   listBackups,
   putConfig,
@@ -14,6 +16,8 @@ import {
 import { confirmAction, mayLeave, notifySuccess, reloadAfterRestart, useEditorGuard } from '../composables/interaction'
 
 const configText = ref('')
+const loadedContent = ref('')
+const configState = ref<ConfigState | null>(null)
 const configError = ref('')
 const configSaving = ref(false)
 const configLoaded = ref(false)
@@ -71,8 +75,6 @@ function applyDefaults(parsed: any) {
   parsed.project = parsed.project ?? ''
   parsed.program = parsed.program ?? {}
   const p = parsed.program
-  p.emu = p.emu ?? {}
-  p.emu.enable = p.emu.enable ?? false
   p.http = p.http ?? {}
   p.http.enable = p.http.enable ?? true
   p.http.ip = p.http.ip ?? '0.0.0.0'
@@ -85,8 +87,6 @@ function applyDefaults(parsed: any) {
   p.north_modbus.north_modbus_host = p.north_modbus.north_modbus_host ?? '0.0.0.0'
   p.north_modbus.north_modbus_port = p.north_modbus.north_modbus_port ?? 9092
   p.north_modbus.north_modbus_conf = p.north_modbus.north_modbus_conf ?? ''
-  p.eg25_gl = p.eg25_gl ?? {}
-  p.eg25_gl.enable = p.eg25_gl.enable ?? true
   p.mqtt = p.mqtt ?? {}
   p.mqtt.enable = p.mqtt.enable ?? false
   p.mqtt.mqtt_host = p.mqtt.mqtt_host ?? '127.0.0.1'
@@ -227,7 +227,6 @@ function buildSaveObject(): any {
   base.product_type = configObj.value.product_type || null
   base.project = configObj.value.project || null
   base.program = {
-    emu: { enable: !!p.emu.enable },
     http: {
       enable: !!p.http.enable,
       ip: p.http.ip || '0.0.0.0',
@@ -243,7 +242,6 @@ function buildSaveObject(): any {
       north_modbus_port: toNumOrNull(p.north_modbus.north_modbus_port) ?? 9092,
       north_modbus_conf: p.north_modbus.north_modbus_conf || '',
     },
-    eg25_gl: { enable: !!p.eg25_gl.enable },
     mqtt: {
       enable: !!p.mqtt.enable,
       mqtt_host: p.mqtt.mqtt_host || '127.0.0.1',
@@ -280,6 +278,8 @@ async function loadConfig() {
   configError.value = ''
   try {
     configText.value = await getConfig()
+    loadedContent.value = configText.value
+    configState.value = await getConfigState()
     configLoaded.value = true
     try {
       configObj.value = applyDefaults(JSON.parse(configText.value))
@@ -321,11 +321,14 @@ async function saveConfig(): Promise<boolean> {
     return false
   }
   const submittedSnapshot = snapshot()
+  const submittedContent = configText.value
   configSaving.value = true
   try {
-    await putConfig(configText.value)
+    await putConfig(submittedContent, loadedContent.value)
+    loadedContent.value = submittedContent
+    if (configState.value) configState.value.restart_required = true
     savedSnapshot.value = submittedSnapshot
-    notifySuccess('配置已保存')
+    notifySuccess('配置已保存，重启后生效')
     await loadBackups()
     return true
   } catch (err) {
@@ -394,7 +397,7 @@ async function doRestore(name: string) {
   restoring.value = true
   backupError.value = ''
   try {
-    await restoreBackup(name)
+    await restoreBackup(name, loadedContent.value)
     await Promise.all([loadConfig(), loadBackups()])
     notifySuccess('配置已回滚')
   } catch (err) {
@@ -415,6 +418,7 @@ onBeforeUnmount(stopPolling)
 </script>
 
 <template>
+  <p v-if="configState" class="hint">配置文件：{{ configState.config_path }}；当前脚本目录：{{ configState.active_script_dir }}。{{ configState.restart_required ? '磁盘配置与启动配置不同，需重启生效。' : '磁盘配置与启动配置一致。' }}</p>
   <div class="panel">
     <fieldset class="operation-group" :disabled="busy" :aria-busy="busy">
     <section class="config">
@@ -530,20 +534,6 @@ onBeforeUnmount(stopPolling)
               <label class="field">
                 <span>遥控主题</span>
                 <input v-model="configObj.program.mqtt.mqtt_yk" type="text" class="mono" />
-              </label>
-            </div>
-          </div>
-
-          <div class="card">
-            <h3>其它功能</h3>
-            <div class="grid-2">
-              <label class="checkbox-row">
-                <input v-model="configObj.program.emu.enable" type="checkbox" />
-                <span>虚拟机（EMU）</span>
-              </label>
-              <label class="checkbox-row">
-                <input v-model="configObj.program.eg25_gl.enable" type="checkbox" />
-                <span>EG25-GL 4G 模块</span>
               </label>
             </div>
           </div>

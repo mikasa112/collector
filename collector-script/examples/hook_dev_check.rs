@@ -23,6 +23,7 @@ async fn run_manager(dir: &std::path::Path, millis: u64) {
 
 #[tokio::main]
 async fn main() {
+    collector_core::command::commands().disable_control();
     tracing_subscriber::fmt().with_env_filter("info").init();
 
     let dir = std::env::temp_dir().join(format!("collector-hook-check-{}", std::process::id()));

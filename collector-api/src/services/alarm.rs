@@ -2,8 +2,8 @@ use collector_core::utils::database::get_database;
 use sqlx::SqlitePool;
 
 use crate::{
+    application::alarm::AlarmListParams,
     dao::alarm::{AlarmDao, AlarmListQuery, AlarmSortField, SortOrder},
-    handlers::alarm::AlarmListParams,
     models::alarm::Alarm,
     services::{ServiceError, ServiceResult},
 };

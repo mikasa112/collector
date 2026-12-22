@@ -82,34 +82,34 @@ pub enum EngineCmd {
     Introspect {
         result_tx: oneshot::Sender<EngineSnapshot>,
     },
-    Shutdown,
 }
 
 // ── 对外句柄（Clone，Send，Sync）────────────────────────────────────────────
 
 #[derive(Clone)]
 pub struct ModEngineHandle {
-    tx: mpsc::UnboundedSender<EngineCmd>,
+    cancel: tokio_util::sync::CancellationToken,
+    tx: mpsc::Sender<EngineCmd>,
 }
 
 impl ModEngineHandle {
     pub fn emit(&self, name: impl Into<String>, value: serde_json::Value) -> crate::Result<()> {
         self.tx
-            .send(EngineCmd::Emit {
+            .try_send(EngineCmd::Emit {
                 name: name.into(),
                 value,
             })
-            .map_err(|_| Error::EngineClosed)
+            .map_err(Error::from)
     }
 
     pub async fn load_script(&self, source: impl Into<String>) -> crate::Result<()> {
         let (result_tx, result_rx) = oneshot::channel();
         self.tx
-            .send(EngineCmd::LoadScript {
+            .try_send(EngineCmd::LoadScript {
                 source: source.into(),
                 result_tx,
             })
-            .map_err(|_| Error::EngineClosed)?;
+            .map_err(Error::from)?;
         result_rx
             .await
             .map_err(|_| Error::EngineClosed)?
@@ -117,7 +117,7 @@ impl ModEngineHandle {
     }
 
     pub fn shutdown(&self) {
-        let _ = self.tx.send(EngineCmd::Shutdown);
+        self.cancel.cancel();
     }
 
     /// 向本引擎投递一个跨 VM 请求（由请求方持有目标引擎的 handle 调用）
@@ -129,13 +129,13 @@ impl ModEngineHandle {
         value: serde_json::Value,
     ) -> crate::Result<()> {
         self.tx
-            .send(EngineCmd::CrossRequest {
+            .try_send(EngineCmd::CrossRequest {
                 req_id,
                 from,
                 name,
                 value,
             })
-            .map_err(|_| Error::EngineClosed)
+            .map_err(Error::from)
     }
 
     /// 向本引擎投递一个跨 VM 请求的响应（由目标引擎持有请求方的 handle 调用）
@@ -145,8 +145,8 @@ impl ModEngineHandle {
         result: Result<serde_json::Value, String>,
     ) -> crate::Result<()> {
         self.tx
-            .send(EngineCmd::CrossResponse { req_id, result })
-            .map_err(|_| Error::EngineClosed)
+            .try_send(EngineCmd::CrossResponse { req_id, result })
+            .map_err(Error::from)
     }
 
     /// 查询本引擎的运行时快照（事件/钩子订阅、定时器/协程数量、MQTT 连接/订阅）。
@@ -154,8 +154,8 @@ impl ModEngineHandle {
     pub async fn introspect(&self) -> crate::Result<EngineSnapshot> {
         let (result_tx, result_rx) = oneshot::channel();
         self.tx
-            .send(EngineCmd::Introspect { result_tx })
-            .map_err(|_| Error::EngineClosed)?;
+            .try_send(EngineCmd::Introspect { result_tx })
+            .map_err(Error::from)?;
         result_rx.await.map_err(|_| Error::EngineClosed)
     }
 }
@@ -163,6 +163,7 @@ impl ModEngineHandle {
 // ── 内部引擎 ────────────────────────────────────────────────────────────────
 
 pub struct ModEngine {
+    cancel: tokio_util::sync::CancellationToken,
     lua: Lua,
     events: Arc<std::sync::RwLock<EventBus>>,
     hooks: Arc<std::sync::RwLock<HookRegistry>>,
@@ -173,12 +174,13 @@ pub struct ModEngine {
     scheduler: Scheduler,
     /// `scheduler` 内部 timer/coroutine 数量的旁路计数，供自省 API 同步读取（无需 `&Scheduler`）
     scheduler_stats: SchedulerStats,
-    rx: mpsc::UnboundedReceiver<EngineCmd>,
-    dc_changed_rx: mpsc::UnboundedReceiver<(String, Arc<[DataPoint]>)>,
+    rx: mpsc::Receiver<EngineCmd>,
+    dc_changed_rx: mpsc::Receiver<(String, Arc<[DataPoint]>)>,
     mqtt_subs: MqttSubs,
     mqtt_conns: MqttConns,
     mqtt_next_id: Arc<AtomicU64>,
     vdevs: VDevs,
+    watch_tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 
 /// 拼装运行时自省快照的公共逻辑，被 `ModEngine::build_snapshot`（跨引擎查询路径，process_cmd
@@ -242,11 +244,10 @@ fn build_snapshot_from_parts(
 /// `register_api` 入参打包，避免函数参数过多（clippy::too_many_arguments）
 struct RegisterApiArgs {
     override_store: Option<MqttOverrideStore>,
-    owned_topics: Arc<Mutex<Vec<String>>>,
     store: LuaStore,
-    watch_tx: mpsc::UnboundedSender<(String, Arc<[DataPoint]>)>,
+    watch_tx: mpsc::Sender<(String, Arc<[DataPoint]>)>,
     can_bus: Option<SharedCanBus>,
-    cmd_tx: mpsc::UnboundedSender<EngineCmd>,
+    cmd_tx: mpsc::Sender<EngineCmd>,
     data_file: PathBuf,
     script_dir: PathBuf,
     db_perm: DbPerm,
@@ -256,7 +257,6 @@ struct RegisterApiArgs {
 impl ModEngine {
     pub fn create(
         override_store: Option<MqttOverrideStore>,
-        owned_topics: Arc<Mutex<Vec<String>>>,
         store: LuaStore,
         can_bus: Option<SharedCanBus>,
         script_dir: PathBuf,
@@ -265,8 +265,8 @@ impl ModEngine {
         name: String,
         db_perm: DbPerm,
     ) -> crate::Result<(Self, ModEngineHandle)> {
-        let (tx, rx) = mpsc::unbounded_channel();
-        let (watch_tx, dc_changed_rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(256);
+        let (watch_tx, dc_changed_rx) = mpsc::channel(256);
         let lua = Lua::new();
         let budget = Budget::new();
         // 在任何脚本代码跑起来之前装好全局指令钩子：此后新建的所有线程（call_async/exec_async
@@ -286,10 +286,15 @@ impl ModEngine {
                 },
             )?;
         }
-        let handle = ModEngineHandle { tx: tx.clone() };
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let handle = ModEngineHandle {
+            tx: tx.clone(),
+            cancel: cancel.clone(),
+        };
         let scheduler = Scheduler::new(budget.clone());
         let scheduler_stats = scheduler.stats_handle();
         let engine = Self {
+            cancel,
             lua,
             events: Arc::new(std::sync::RwLock::new(EventBus::new())),
             hooks: Arc::new(std::sync::RwLock::new(HookRegistry::new())),
@@ -303,11 +308,11 @@ impl ModEngine {
             mqtt_conns: Arc::new(Mutex::new(Vec::new())),
             mqtt_next_id: Arc::new(AtomicU64::new(1)),
             vdevs: Arc::new(Mutex::new(Default::default())),
+            watch_tasks: Arc::default(),
         };
         engine.register_require(&script_dir)?;
         engine.register_api(RegisterApiArgs {
             override_store,
-            owned_topics,
             store,
             watch_tx,
             can_bus,
@@ -337,7 +342,6 @@ impl ModEngine {
     fn register_api(&self, args: RegisterApiArgs) -> crate::Result<()> {
         let RegisterApiArgs {
             override_store,
-            owned_topics,
             store,
             watch_tx,
             can_bus,
@@ -350,7 +354,7 @@ impl ModEngine {
         let globals = self.lua.globals();
         globals.set("log", create_log_table(&self.lua)?)?;
         globals.set("json", create_json_table(&self.lua)?)?;
-        let dc_table = create_dc_table(&self.lua, watch_tx)?;
+        let dc_table = create_dc_table(&self.lua, watch_tx, self.watch_tasks.clone())?;
         extend_dc_table(&self.lua, &dc_table, cmd_tx.clone(), self.vdevs.clone())?;
         globals.set("dc", dc_table)?;
         globals.set("modbus", create_modbus_table(&self.lua)?)?;
@@ -360,10 +364,7 @@ impl ModEngine {
         globals.set("db", create_db_table(&self.lua, db_perm, script_name)?)?;
         globals.set("plugin", create_plugin_table(&self.lua, script_dir)?)?;
         if let Some(mqtt_store) = override_store {
-            globals.set(
-                "override",
-                create_mqtt_table(&self.lua, mqtt_store, owned_topics)?,
-            )?;
+            globals.set("override", create_mqtt_table(&self.lua, mqtt_store)?)?;
         }
         if let Some(bus) = can_bus {
             globals.set("can", create_can_table(&self.lua, bus)?)?;
@@ -413,7 +414,7 @@ impl ModEngine {
             self.lua
                 .create_function(move |lua, (name, value): (String, mlua::Value)| {
                     let json: serde_json::Value = lua.from_value(value)?;
-                    bus.broadcast(&name, json);
+                    bus.broadcast(&name, json).map_err(mlua::Error::external)?;
                     Ok(())
                 })?,
         )?;
@@ -592,7 +593,7 @@ impl ModEngine {
         Ok(())
     }
 
-    fn register_timer(&self, tx: mpsc::UnboundedSender<EngineCmd>) -> crate::Result<()> {
+    fn register_timer(&self, tx: mpsc::Sender<EngineCmd>) -> crate::Result<()> {
         let globals = self.lua.globals();
         let timer = self.lua.create_table()?;
         {
@@ -602,11 +603,12 @@ impl ModEngine {
                 self.lua
                     .create_function(move |lua, (ms, func): (u64, mlua::Function)| {
                         let key = lua.create_registry_value(func)?;
-                        let _ = tx2.send(EngineCmd::AddTimer {
+                        tx2.try_send(EngineCmd::AddTimer {
                             delay: Duration::from_millis(ms),
                             interval: None,
                             callback: key,
-                        });
+                        })
+                        .map_err(|e| mlua::Error::runtime(e.to_string()))?;
                         Ok(())
                     })?,
             )?;
@@ -617,11 +619,12 @@ impl ModEngine {
                 self.lua
                     .create_function(move |lua, (ms, func): (u64, mlua::Function)| {
                         let key = lua.create_registry_value(func)?;
-                        let _ = tx.send(EngineCmd::AddTimer {
+                        tx.try_send(EngineCmd::AddTimer {
                             delay: Duration::from_millis(ms),
                             interval: Some(Duration::from_millis(ms)),
                             callback: key,
-                        });
+                        })
+                        .map_err(|e| mlua::Error::runtime(e.to_string()))?;
                         Ok(())
                     })?,
             )?;
@@ -630,7 +633,7 @@ impl ModEngine {
         Ok(())
     }
 
-    fn register_task(&self, tx: mpsc::UnboundedSender<EngineCmd>) -> crate::Result<()> {
+    fn register_task(&self, tx: mpsc::Sender<EngineCmd>) -> crate::Result<()> {
         let globals = self.lua.globals();
 
         self.lua
@@ -648,7 +651,8 @@ impl ModEngine {
             "spawn",
             self.lua.create_function(move |lua, func: mlua::Function| {
                 let thread = lua.create_thread(func)?;
-                let _ = tx.send(EngineCmd::AddCoroutine { thread });
+                tx.try_send(EngineCmd::AddCoroutine { thread })
+                    .map_err(|e| mlua::Error::runtime(e.to_string()))?;
                 Ok(())
             })?,
         )?;
@@ -710,18 +714,12 @@ impl ModEngine {
             EngineCmd::Introspect { result_tx } => {
                 let _ = result_tx.send(self.build_snapshot());
             }
-            EngineCmd::Shutdown => {
-                self.run_lifecycle_hook("on_unload").await;
-                self.shutdown_mqtt_conns().await;
-                shutdown_vdevs(&self.vdevs);
-                return Ok(true);
-            }
         }
         Ok(false)
     }
 
     async fn drain_commands(&mut self) -> crate::Result<bool> {
-        loop {
+        for _ in 0..64 {
             match self.rx.try_recv() {
                 Ok(cmd) => {
                     if self.process_cmd(cmd).await? {
@@ -732,6 +730,7 @@ impl ModEngine {
                 Err(mpsc::error::TryRecvError::Disconnected) => return Ok(true),
             }
         }
+        Ok(false)
     }
 
     async fn emit_inner(&self, name: &str, value: serde_json::Value) -> crate::Result<()> {
@@ -1016,16 +1015,24 @@ impl ModEngine {
     /// 引擎关闭时统一断开该脚本开出的所有 MQTT 连接，避免热更新/卸载脚本后连接和后台轮询任务残留
     async fn shutdown_mqtt_conns(&self) {
         let entries: Vec<ConnEntry> = std::mem::take(&mut *self.mqtt_conns.lock().unwrap());
-        for entry in entries {
-            let _ = tokio::time::timeout(Duration::from_secs(2), entry.client.disconnect()).await;
+        // Abort every poller before awaiting: cancellation during cleanup must not
+        // detach the remaining handles and leave connections running.
+        for entry in &entries {
+            let _ = entry.client.try_disconnect();
             entry.task.abort();
+        }
+        for entry in entries {
+            let _ = entry.task.await;
         }
     }
 
     async fn drain_dc_changes(&mut self) -> crate::Result<()> {
         let mut msgs = vec![];
-        while let Ok(msg) = self.dc_changed_rx.try_recv() {
-            msgs.push(msg);
+        for _ in 0..64 {
+            match self.dc_changed_rx.try_recv() {
+                Ok(msg) => msgs.push(msg),
+                Err(_) => break,
+            }
         }
         for (dev_id, snapshot) in msgs {
             self.emit_dc_changed(&dev_id, &snapshot).await?;
@@ -1033,8 +1040,29 @@ impl ModEngine {
         Ok(())
     }
 
-    /// 异步运行直到收到 Shutdown 命令或 sender 全部 drop
+    /// 异步运行直到取消或命令通道关闭，所有结束路径均执行资源清理。
     pub async fn run(mut self) -> crate::Result<()> {
+        let cancel = self.cancel.clone();
+        let result = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Ok(()),
+            result = self.run_loop() => result,
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.run_lifecycle_hook("on_unload"))
+            .await;
+        self.shutdown_mqtt_conns().await;
+        let watches = std::mem::take(&mut *self.watch_tasks.lock().unwrap());
+        for task in &watches {
+            task.abort();
+        }
+        for task in watches {
+            let _ = task.await;
+        }
+        crate::api::vdev::shutdown_all_async(&self.vdevs).await;
+        result
+    }
+
+    async fn run_loop(&mut self) -> crate::Result<()> {
         loop {
             if self.drain_commands().await? {
                 break;
@@ -1059,7 +1087,7 @@ impl ModEngine {
                 continue;
             }
 
-            // select! 让新命令（尤其是 Shutdown）能立即打断休眠
+            // 新命令可以立即打断休眠；停止信号由外层独立监听。
             tokio::select! {
                 _ = tokio::time::sleep(sleep_dur) => {}
                 cmd = self.rx.recv() => {
@@ -1081,5 +1109,83 @@ impl ModEngine {
         }
         tracing::info!("[mod] 引擎已关闭");
         Ok(())
+    }
+}
+
+impl Drop for ModEngine {
+    fn drop(&mut self) {
+        for task in self.watch_tasks.lock().unwrap().drain(..) {
+            task.abort();
+        }
+        for entry in self.mqtt_conns.lock().unwrap().drain(..) {
+            entry.task.abort();
+        }
+        shutdown_vdevs(&self.vdevs);
+    }
+}
+
+#[cfg(test)]
+mod resource_tests {
+    use super::*;
+    #[tokio::test]
+    async fn shutdown_is_not_blocked_by_a_full_event_queue() {
+        let (engine, handle) = ModEngine::create(
+            None,
+            crate::api::store::new_store(),
+            None,
+            std::env::temp_dir(),
+            std::env::temp_dir().join("unused-full-queue-save.json"),
+            GlobalBus::new(),
+            "full-queue-test".into(),
+            DbPerm::default(),
+        )
+        .unwrap();
+        for _ in 0..256 {
+            handle.emit("queued", serde_json::Value::Null).unwrap();
+        }
+        assert!(matches!(
+            handle.emit("overflow", serde_json::Value::Null),
+            Err(Error::QueueFull)
+        ));
+        handle.shutdown();
+        tokio::time::timeout(Duration::from_secs(1), engine.run())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn dropping_vm_stops_watch_even_when_device_is_idle() {
+        let (engine, _handle) = ModEngine::create(
+            None,
+            crate::api::store::new_store(),
+            None,
+            std::env::temp_dir(),
+            std::env::temp_dir().join("unused-idle-watch-save.json"),
+            GlobalBus::new(),
+            "idle-watch-test".into(),
+            DbPerm::default(),
+        )
+        .unwrap();
+        engine.budget.reset();
+        engine.lua.load("local dev = assert(dc.register('idle-watch-test')); dev:ingest({{id=1,key='value',name='value',value=1}}); dc.watch('idle-watch-test')").exec().unwrap();
+        let handles: Vec<_> = engine
+            .watch_tasks
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|t| t.abort_handle())
+            .collect();
+        assert_eq!(handles.len(), 1);
+        tokio::task::yield_now().await;
+        drop(engine);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while handles.iter().any(|h| !h.is_finished()) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(!collector_core::center::data_center().has_downlink("idle-watch-test"));
     }
 }

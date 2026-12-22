@@ -9,12 +9,12 @@
 --
 -- 数组元素有两种写法：
 --   "main.lua"                                  只注册，不授予任何数据库权限
---   { file = "curve.lua",                       注册并声明该脚本可访问的业务库表
+--   { file = "events.lua",                       注册并声明该脚本可访问的业务库表
 --     db = { read  = { "t_alarm" },             只读表
---            write = { "t_plan_curve_detail" } } }  可写表（隐含读权限）
+--            write = { "t_device_events" } } }  可写表（隐含读权限）
 -- 表名可写 "*" 表示所有表。未声明的表，db.query / db.exec 一律拒绝；
 -- 所有 db.exec 写操作（含被拒绝/失败的）都会记录到 t_operation_log（operator = "lua:<脚本名>"）。
 return {
     -- "main.lua",
-    -- { file = "curve.lua", db = { read = { "t_plan_curve_master" }, write = { "t_plan_curve_detail" } } },
+    -- { file = "events.lua", db = { read = { "t_device_notes" }, write = { "t_device_events" } } },
 }

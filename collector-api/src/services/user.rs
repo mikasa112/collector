@@ -8,8 +8,8 @@ use salvo::http::cookie::time::{Duration, OffsetDateTime};
 use sqlx::SqlitePool;
 
 use crate::{
+    application::user::{CreateUserParams, LoginParams, UpdateUserParams},
     dao::user::UserDao,
-    handlers::user::{CreateUserParams, LoginParams, UpdateUserParams},
     middleware::auth::{JwtClaims, jwt_secret},
     models::user::{Role, UserSummary},
     services::{ServiceError, ServiceResult},

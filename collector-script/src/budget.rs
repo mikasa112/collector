@@ -28,3 +28,22 @@ impl Budget {
         Instant::now() > *self.0.lock().unwrap()
     }
 }
+
+/// The loader uses a restricted VM with the same CPU budget and an explicit heap limit.
+pub fn limit_loader(lua: &mlua::Lua) -> mlua::Result<Budget> {
+    lua.set_memory_limit(8 * 1024 * 1024)?;
+    let budget = Budget::new();
+    budget.reset();
+    let hook_budget = budget.clone();
+    lua.set_global_hook(
+        mlua::HookTriggers::new().every_nth_instruction(HOOK_INSTRUCTION_COUNT),
+        move |_, _| {
+            if hook_budget.is_expired() {
+                Err(mlua::Error::runtime("script loading budget exceeded"))
+            } else {
+                Ok(mlua::VmState::Continue)
+            }
+        },
+    )?;
+    Ok(budget)
+}

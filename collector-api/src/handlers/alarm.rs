@@ -1,5 +1,4 @@
 use salvo::{Request, handler};
-use serde::Deserialize;
 
 use crate::{
     core::{ApiResult, response::ListResponse},
@@ -7,19 +6,7 @@ use crate::{
     services::alarm::AlarmService,
 };
 
-#[derive(Debug, Deserialize)]
-pub struct AlarmListParams {
-    pub page: Option<u32>,
-    pub size: Option<u32>,
-    /// 设备类型过滤，如 "pcs"/"bcu"/"tms"
-    pub alarm_dev: Option<String>,
-    /// 告警名称，模糊匹配
-    pub alarm_name: Option<String>,
-    /// 排序字段："created_at"（默认）或 "alarm_level"
-    pub sort_by: Option<String>,
-    /// 排序方向："asc" 或 "desc"（默认）
-    pub order: Option<String>,
-}
+use crate::application::alarm::*;
 
 /// 分页查询告警历史，正在发生的（未恢复）告警始终排在前面
 #[handler]

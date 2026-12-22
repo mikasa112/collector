@@ -167,15 +167,21 @@ impl UserData for MqttConnHandle {
 
 /// 后台持续轮询连接事件循环，把收到的 Publish 转发回引擎主循环处理。
 /// 网络抖动/出错时只记录日志继续 poll（rumqttc 会自动重连），不能因为一次网络错误就中断脚本的订阅。
-async fn poll_loop(conn_id: u64, mut eventloop: EventLoop, tx: mpsc::UnboundedSender<EngineCmd>) {
+async fn poll_loop(conn_id: u64, mut eventloop: EventLoop, tx: mpsc::Sender<EngineCmd>) {
     loop {
         match eventloop.poll().await {
             Ok(Event::Incoming(Packet::Publish(p))) => {
-                let _ = tx.send(EngineCmd::MqttMessage {
-                    conn_id,
-                    topic: p.topic.clone(),
-                    payload: p.payload.to_vec(),
-                });
+                if tx
+                    .send(EngineCmd::MqttMessage {
+                        conn_id,
+                        topic: p.topic.clone(),
+                        payload: p.payload.to_vec(),
+                    })
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
             }
             Ok(_) => {}
             Err(e) => {
@@ -190,7 +196,7 @@ async fn poll_loop(conn_id: u64, mut eventloop: EventLoop, tx: mpsc::UnboundedSe
 /// 与 dock 层系统级发布逻辑（`override` 表）完全独立、互不感知。
 pub fn create_mqtt_conn_table(
     lua: &Lua,
-    tx: mpsc::UnboundedSender<EngineCmd>,
+    tx: mpsc::Sender<EngineCmd>,
     mqtt_subs: MqttSubs,
     mqtt_conns: MqttConns,
     next_id: Arc<AtomicU64>,

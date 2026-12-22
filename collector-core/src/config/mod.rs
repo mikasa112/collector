@@ -31,12 +31,15 @@ pub enum ConfigurationError {
 
 #[derive(Debug)]
 pub struct Configuration {
+    pub source: String,
     pub project: Project,
 }
 
 impl Configuration {
     pub async fn new(path: String) -> Result<Self, ConfigurationError> {
         let mut bytes = fs::read(path.as_str()).await?;
+        let source = String::from_utf8(bytes.clone())
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         // strip UTF-8 BOM (EF BB BF)
         if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
             bytes.drain(..3);
@@ -45,7 +48,7 @@ impl Configuration {
             bytes.drain(..1);
         }
         let project = serde_json::from_slice::<Project>(&bytes)?;
-        Ok(Self { project })
+        Ok(Self { project, source })
     }
 
     pub async fn load_device_configs(&mut self) {

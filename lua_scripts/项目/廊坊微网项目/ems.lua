@@ -1,16 +1,13 @@
 MOD = {
     name = "廊坊微网项目上送EMS",
-    description = "emu1、emu2 储能柜及本地 emu 协调控制器 MQTT 北向上送与遥调下发",
+    description = "emu1、emu2 储能柜 MQTT 北向上送与遥调下发",
 }
 
 -- 设备配置：config/配置_廊坊_EMS.xlsx
 -- emu1 / emu2：config/ems/EMU_英博_廊坊储能柜.xlsx
--- emu：EMU 引擎自动注册的本地设备（不需要在 devices 页重复配置）。
 -- EMS 协议：设备 Topic 前缀后追加 /yc、/yx、/yt，普通 JSON 对象 {"点号":值}。
--- emu1 -> /pds/emu/1，emu2 -> /pds/emu/2，emu -> /pds/ppc/0。
+-- emu1 -> /pds/emu/1，emu2 -> /pds/emu/2。
 -- 下发：对应前缀追加 /setyt，JSON 对象 {"点号":数值}，仅接受对应 yt 范围。
--- 整站有功/无功目标请发 /pds/ppc/0/setyt 的 18/19，避免直接写柜功率绕过协调分配。
--- dc.dispatch 按 EMU 控制源检查权限：远程时接受脚本下发，本地时仅运行模式点位例外。
 -- 点号不重映射，保留协议换算后的值。
 
 local HOST = "127.0.0.1"
@@ -28,12 +25,7 @@ local CABINET_RANGES = {
 local DEVICES = {
     { dev = "emu1", topic = "/pds/emu/1", ranges = CABINET_RANGES },
     { dev = "emu2", topic = "/pds/emu/2", ranges = CABINET_RANGES },
-    -- 本地 emu 点号来自 collector-engine/src/emu/mod.rs；500 起为展开故障。
-    { dev = "emu", topic = "/pds/ppc/0", ranges = {
-        yc = { { 20, 25 }, { 30, 32 } },
-        yx = { { 1, 3 }, { 17, 17 }, { 26, 29 }, { 500, 1999 }, { 65535, 65535 } },
-        yt = { { 4, 16 }, { 18, 19 } },
-    } },
+
 }
 local UPLOAD_INTERVAL_MS = 2000
 

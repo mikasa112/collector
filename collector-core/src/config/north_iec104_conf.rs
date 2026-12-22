@@ -73,7 +73,7 @@ pub(crate) struct NorthIec104Config {
     pub(crate) ca: i32,
     pub(crate) ioa: i32,
     pub(crate) kind: ServerPointKind,
-    /// 数据来源 DataCenter 的设备 id，如 `emu`
+    /// 数据来源 DataCenter 的设备 id，如 `device-1`
     pub(crate) source: String,
     pub(crate) point_id: PointId,
     /// 上送值 = (工程值 - offset) / scale，与 IEC104 主站点表的 `工程值 = 原始值 * scale + offset` 互逆
@@ -254,7 +254,7 @@ mod tests {
             Float(ca),
             Float(ioa),
             S(kind.into()),
-            S("emu".into()),
+            S("device-1".into()),
             Float(7.0),
             Float(scale),
             Float(0.0),
@@ -289,7 +289,7 @@ mod tests {
         let c = one("YC_Short", 0.1);
         assert_eq!((c.ca, c.ioa, c.point_id), (1, 100, 7));
         assert_eq!(c.kind, ServerPointKind::YcShort);
-        assert_eq!(c.source, "emu");
+        assert_eq!(c.source, "device-1");
         assert!(c.timestamp);
         assert_eq!(c.deadband, 0.5);
     }

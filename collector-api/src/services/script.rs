@@ -3,10 +3,9 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 use tokio::fs;
 
-use crate::services::system::CONFIG_PATH;
+use crate::management::{Management, WriteMode};
 use crate::services::{ServiceError, ServiceResult};
-
-const DEFAULT_SCRIPT_DIR: &str = "lua_scripts";
+use std::sync::Arc;
 
 #[derive(Debug, Serialize)]
 pub struct ScriptEntry {
@@ -19,13 +18,15 @@ pub struct ScriptEntry {
 
 pub struct ScriptService {
     root: PathBuf,
+    management: Arc<Management>,
 }
 
 impl ScriptService {
-    pub async fn new() -> ServiceResult<Self> {
-        Ok(Self {
-            root: PathBuf::from(script_dir_from_config().await),
-        })
+    pub fn new(management: Arc<Management>) -> Self {
+        Self {
+            root: management.scripts.clone(),
+            management,
+        }
     }
 
     /// 递归列出脚本目录下所有 .lua 文件与子目录（隐藏文件/目录跳过）
@@ -37,49 +38,43 @@ impl ScriptService {
     }
 
     pub async fn read_file(&self, rel_path: &str) -> ServiceResult<String> {
-        let path = self.resolve(rel_path)?;
+        let path = self.resolve(rel_path).await?;
         fs::read_to_string(&path)
             .await
             .map_err(|_| ServiceError::not_found("脚本文件不存在"))
     }
 
-    /// 新建脚本：目标文件必须不存在
     pub async fn create_file(&self, rel_path: &str, content: &str) -> ServiceResult<()> {
-        let path = self.resolve(rel_path)?;
-        if fs::try_exists(&path).await.unwrap_or(false) {
-            return Err(ServiceError::already_exists("脚本文件已存在"));
-        }
-        self.write(&path, content).await
-    }
-
-    /// 保存脚本：覆盖写入，目标文件需已存在
-    pub async fn save_file(&self, rel_path: &str, content: &str) -> ServiceResult<()> {
-        let path = self.resolve(rel_path)?;
-        if !fs::try_exists(&path).await.unwrap_or(false) {
-            return Err(ServiceError::not_found("脚本文件不存在"));
-        }
-        self.write(&path, content).await
-    }
-
-    pub async fn delete_file(&self, rel_path: &str) -> ServiceResult<()> {
-        let path = self.resolve(rel_path)?;
-        fs::remove_file(&path)
+        let path = self.resolve(rel_path).await?;
+        self.management
+            .files
+            .commit(path, WriteMode::Create, content.into(), None)
             .await
-            .map_err(|_| ServiceError::not_found("脚本文件不存在"))
     }
 
-    async fn write(&self, path: &Path, content: &str) -> ServiceResult<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).await?;
-        }
-        let tmp = PathBuf::from(format!("{}.tmp", path.display()));
-        fs::write(&tmp, content.as_bytes()).await?;
-        fs::rename(&tmp, path).await?;
-        Ok(())
+    pub async fn save_file(
+        &self,
+        rel_path: &str,
+        content: &str,
+        expected: String,
+    ) -> ServiceResult<()> {
+        let path = self.resolve(rel_path).await?;
+        self.management
+            .files
+            .commit(path, WriteMode::Replace(expected), content.into(), None)
+            .await
+    }
+
+    pub async fn delete_file(&self, rel_path: &str, expected: String) -> ServiceResult<()> {
+        let path = self.resolve(rel_path).await?;
+        self.management
+            .files
+            .commit(path, WriteMode::Delete(expected), String::new(), None)
+            .await
     }
 
     /// 校验相对路径不越界、限定 .lua 扩展名，返回目录下的绝对/相对磁盘路径
-    fn resolve(&self, rel_path: &str) -> ServiceResult<PathBuf> {
+    async fn resolve(&self, rel_path: &str) -> ServiceResult<PathBuf> {
         if !rel_path.ends_with(".lua") {
             return Err(ServiceError::invalid_parameter("仅支持 .lua 脚本文件"));
         }
@@ -87,25 +82,22 @@ impl ScriptService {
         if rel_path.is_empty() || rel.components().any(|c| !matches!(c, Component::Normal(_))) {
             return Err(ServiceError::invalid_parameter("非法的文件路径"));
         }
-        Ok(self.root.join(rel))
+        let mut path = self.root.clone();
+        for component in rel.components() {
+            path.push(component.as_os_str());
+            match fs::symlink_metadata(&path).await {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(ServiceError::invalid_parameter(
+                        "不允许通过符号链接操作脚本",
+                    ));
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(path)
     }
-}
-
-async fn script_dir_from_config() -> String {
-    let Ok(bytes) = fs::read(CONFIG_PATH).await else {
-        return DEFAULT_SCRIPT_DIR.to_string();
-    };
-    serde_json::from_slice::<serde_json::Value>(&bytes)
-        .ok()
-        .and_then(|v| {
-            v.get("program")?
-                .get("mod")?
-                .get("path")?
-                .as_str()
-                .map(str::to_owned)
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_SCRIPT_DIR.to_string())
 }
 
 fn collect_entries<'a>(
@@ -126,7 +118,10 @@ fn collect_entries<'a>(
                 continue;
             }
             let path = entry.path();
-            let metadata = entry.metadata().await?;
+            let metadata = fs::symlink_metadata(&path).await?;
+            if metadata.file_type().is_symlink() {
+                continue;
+            }
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)

@@ -2,17 +2,6 @@
   "product_type": "开发机测试",
   "project": "开发机测试",
   "program": {
-    "emu": {
-      "enable": false,
-      "strategies": {
-        "soc_protect": false,
-        "coordinator": false,
-        "tms": false,
-        "planned_curve": false,
-        "taos_writer": false,
-        "power_guard": false
-      }
-    },
     "http": {
       "enable": true,
       "ip": "0.0.0.0",
@@ -27,9 +16,6 @@
       "north_modbus_host": "0.0.0.0",
       "north_modbus_port": 9092,
       "north_modbus_conf": "./config/北向/MODBUS_REGISTERS.xlsx"
-    },
-    "eg25_gl": {
-      "enable": false
     },
     "mqtt": {
       "enable": false,

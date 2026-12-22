@@ -73,6 +73,7 @@ async fn serve(listener: TcpListener, regs: Regs) {
 
 #[tokio::main]
 async fn main() {
+    collector_core::command::commands().disable_control();
     tracing_subscriber::fmt().with_env_filter("info").init();
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

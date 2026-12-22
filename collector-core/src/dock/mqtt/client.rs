@@ -119,6 +119,7 @@ impl MqttClient {
             tokio::select! {
                 _ = time::sleep(Duration::from_secs(3)) => {
                     handle.abort();
+                    let _ = handle.await;
                 }
                 _ = &mut handle => {}
             }
@@ -161,8 +162,10 @@ async fn receiver(
     mut eventloop: EventLoop,
 ) {
     let mut last_error_log: Option<time::Instant> = None;
+    let mut subscriptions = tokio::task::JoinSet::new();
     loop {
         select! {
+            _ = subscriptions.join_next(), if !subscriptions.is_empty() => {}
             changed = watch_rx.changed() => {
                 match changed {
                     Ok(()) if *watch_rx.borrow() => break,
@@ -177,7 +180,7 @@ async fn receiver(
                         // Do not block polling while waiting for space in the request queue.
                         let client = event_client.clone();
                         let topics = [mqtt_yt.clone(), mqtt_yk.clone()];
-                        tokio::spawn(async move {
+                        subscriptions.spawn(async move {
                             for (index, topic) in topics.iter().enumerate() {
                                 if topic.is_empty() || (index == 1 && topic == &topics[0]) {
                                     continue;
@@ -213,6 +216,8 @@ async fn receiver(
             }
         }
     }
+    subscriptions.abort_all();
+    while subscriptions.join_next().await.is_some() {}
 }
 
 async fn handle_incoming_publish(topic: &str, payload: &Bytes) -> Result<(), MqttReceiveError> {
@@ -223,24 +228,24 @@ async fn handle_incoming_publish(topic: &str, payload: &Bytes) -> Result<(), Mqt
     if points.is_empty() {
         return Ok(());
     }
-    // 控制源为本地时忽略下发，运行模式点位除外
-    let points = match crate::runtime::core::get_runtime().await {
-        Ok(runtime) if !runtime.emu_runtime.allow_remote_dispatch() => {
-            let allowed: Vec<_> = points
-                .into_iter()
-                .filter(|p| crate::runtime::emu::is_run_mode_down(&device_id, p))
-                .collect();
-            if allowed.is_empty() {
-                warn!("[MQTT] EMU控制源为本地, 已忽略下发 topic={}", topic);
-                return Ok(());
+    let commands = points
+        .into_iter()
+        .map(|point| crate::command::Command {
+            device: device_id.clone(),
+            point,
+        })
+        .collect();
+    match crate::command::commands().submit(data_center(), crate::command::Origin::Mqtt, commands) {
+        Ok(receipt) => {
+            for item in receipt.items {
+                if let Some(error) = item.error {
+                    error!("MQTT command {} rejected: {}", item.id, error);
+                }
             }
-            allowed
         }
-        _ => points,
-    };
-    if let Err(e) = data_center().dispatch(&device_id, points).await {
-        error!("mqtt dispatch error on topic {}: {}", topic, e);
+        Err(error) => error!("MQTT command rejected: {}", error),
     }
+
     Ok(())
 }
 

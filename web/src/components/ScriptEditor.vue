@@ -113,7 +113,7 @@ async function saveCurrent(): Promise<boolean> {
       await createScript(path, submitted)
       isNewFile.value = false
     } else {
-      await saveScript(path, submitted)
+      await saveScript(path, submitted, originalContent.value)
     }
     originalContent.value = submitted
     notifySuccess('脚本已保存')
@@ -133,7 +133,7 @@ async function deleteCurrent() {
   deleting.value = true
   fileError.value = ''
   try {
-    await deleteScript(selectedPath.value)
+    await deleteScript(selectedPath.value, originalContent.value)
     selectedPath.value = ''
     content.value = ''
     originalContent.value = ''

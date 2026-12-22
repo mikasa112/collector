@@ -18,6 +18,7 @@ pub(crate) fn router() -> Router {
                 .get(handlers::system::list_backups)
                 .push(Router::with_path("{name}/restore").post(handlers::system::restore_backup)),
         )
+        .push(Router::with_path("config-state").get(handlers::system::config_state))
         .push(Router::with_path("restart").post(handlers::system::restart))
         .push(Router::with_path("status").get(handlers::system::status))
         .push(

@@ -61,7 +61,11 @@ impl Manifest {
     /// 在独立的 Lua VM 中执行总纲脚本，取其 `return` 的数组。
     /// 数组元素可以是文件名字符串，或 `{ file = "x.lua", db = { read = {...}, write = {...} } }`
     fn eval(source: &str) -> mlua::Result<Vec<(String, Entry)>> {
-        let lua = Lua::new();
+        let lua = Lua::new_with(
+            mlua::StdLib::TABLE | mlua::StdLib::STRING | mlua::StdLib::MATH,
+            mlua::LuaOptions::default(),
+        )?;
+        let _budget = crate::budget::limit_loader(&lua)?;
         let list: Table = lua.load(source).eval()?;
         let mut out = Vec::new();
         for item in list.sequence_values::<Value>() {
@@ -139,7 +143,7 @@ mod tests {
         let m = parse(
             r#"return {
               "plain.lua",
-              { file = "x.lua", db = { read = {"T_Alarm"}, write = {"t_plan_curve_detail"} } },
+              { file = "x.lua", db = { read = {"T_Alarm"}, write = {"t_device_events"} } },
               { file = "nodb.lua" },
             }"#,
         );
@@ -147,7 +151,7 @@ mod tests {
         let p = m.db_perm("x.lua");
         assert!(p.can_read("t_alarm"), "表名应大小写不敏感");
         assert!(!p.can_write("t_alarm"));
-        assert!(p.can_write("t_plan_curve_detail") && p.can_read("t_plan_curve_detail"));
+        assert!(p.can_write("t_device_events") && p.can_read("t_device_events"));
         assert!(!m.db_perm("nodb.lua").can_read("t_alarm"));
     }
 
@@ -170,5 +174,22 @@ mod tests {
         ] {
             assert!(Manifest::eval(src).is_err(), "应报错: {src}");
         }
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    #[test]
+    fn manifest_large_allocation_is_rejected() {
+        assert!(
+            super::Manifest::eval("local s = string.rep('x', 16 * 1024 * 1024); return {s}")
+                .is_err()
+        );
+    }
+    #[test]
+    fn manifest_loop_is_interrupted() {
+        let start = std::time::Instant::now();
+        assert!(super::Manifest::eval("while true do end").is_err());
+        assert!(start.elapsed() < std::time::Duration::from_secs(3));
     }
 }

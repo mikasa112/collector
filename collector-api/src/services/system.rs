@@ -1,12 +1,11 @@
+use crate::management::{Management, WriteMode};
 use serde::Serialize;
+use std::sync::Arc;
 use zbus::Connection;
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::services::{ServiceError, ServiceResult};
 
-/// 与部署机上 systemd unit 文件的 `ExecStart`/`WorkingDirectory` 组合后指向的文件保持一致
-pub(crate) const CONFIG_PATH: &str = "config/config.json";
-pub(crate) const BACKUP_DIR: &str = "config/backups";
 /// 需与部署机上实际的 systemd unit 名一致
 pub(crate) const SYSTEMD_UNIT: &str = "collector.service";
 
@@ -15,7 +14,9 @@ const SYSTEMD_PATH: &str = "/org/freedesktop/systemd1";
 const SYSTEMD_MANAGER_IFACE: &str = "org.freedesktop.systemd1.Manager";
 const SYSTEMD_UNIT_IFACE: &str = "org.freedesktop.systemd1.Unit";
 
-pub struct SystemService {}
+pub struct SystemService {
+    management: Arc<Management>,
+}
 
 #[derive(Debug, Serialize)]
 pub struct BackupInfo {
@@ -30,17 +31,26 @@ pub struct UnitStatus {
 }
 
 impl SystemService {
-    pub fn new() -> ServiceResult<Self> {
-        Ok(Self {})
+    pub fn new(management: Arc<Management>) -> Self {
+        Self { management }
+    }
+
+    pub async fn config_state(&self) -> ServiceResult<serde_json::Value> {
+        let saved = self.read_config().await?;
+        Ok(serde_json::json!({
+            "config_path": self.management.config,
+            "active_script_dir": self.management.scripts,
+            "restart_required": saved != self.management.active_config,
+        }))
     }
 
     /// 读取配置文件原文
     pub async fn read_config(&self) -> ServiceResult<String> {
-        Ok(tokio::fs::read_to_string(CONFIG_PATH).await?)
+        Ok(tokio::fs::read_to_string(&self.management.config).await?)
     }
 
     /// 校验 + 备份旧配置 + 原子写新配置
-    pub async fn update_config(&self, raw: String) -> ServiceResult<()> {
+    pub async fn update_config(&self, raw: String, expected: String) -> ServiceResult<()> {
         let project: collector_core::config::Project = serde_json::from_str(&raw)?;
 
         for (dev_id, dev) in &project.devices {
@@ -53,15 +63,15 @@ impl SystemService {
             }
         }
 
-        tokio::fs::create_dir_all(BACKUP_DIR).await?;
-        let old = tokio::fs::read(CONFIG_PATH).await?;
-        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
-        let backup_path = format!("{BACKUP_DIR}/{ts}.json");
-        tokio::fs::write(&backup_path, &old).await?;
-
-        let tmp = format!("{CONFIG_PATH}.tmp");
-        tokio::fs::write(&tmp, raw.as_bytes()).await?;
-        tokio::fs::rename(&tmp, CONFIG_PATH).await?;
+        self.management
+            .files
+            .commit(
+                self.management.config.clone(),
+                WriteMode::Replace(expected),
+                raw,
+                Some(self.management.backups.clone()),
+            )
+            .await?;
 
         Ok(())
     }
@@ -70,7 +80,7 @@ impl SystemService {
     pub async fn list_backups(&self) -> ServiceResult<Vec<BackupInfo>> {
         let mut backups = Vec::new();
 
-        let mut entries = match tokio::fs::read_dir(BACKUP_DIR).await {
+        let mut entries = match tokio::fs::read_dir(&self.management.backups).await {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(backups),
             Err(e) => return Err(e.into()),
@@ -105,15 +115,15 @@ impl SystemService {
     }
 
     /// 将指定备份恢复为当前配置（会先对当前配置再打一份备份）
-    pub async fn restore_backup(&self, name: &str) -> ServiceResult<()> {
+    pub async fn restore_backup(&self, name: &str, expected: String) -> ServiceResult<()> {
         if name.contains('/') || name.contains("..") || !name.ends_with(".json") {
             return Err(ServiceError::invalid_parameter("非法的备份文件名"));
         }
-        let path = format!("{BACKUP_DIR}/{name}");
+        let path = self.management.backups.join(name);
         let content = tokio::fs::read_to_string(&path)
             .await
             .map_err(|_| ServiceError::not_found("备份不存在"))?;
-        self.update_config(content).await
+        self.update_config(content, expected).await
     }
 
     /// 触发 systemd 重启当前服务；实际重启动作延迟执行，让本次 HTTP 响应先返回给客户端

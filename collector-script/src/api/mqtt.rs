@@ -1,5 +1,3 @@
-use std::sync::{Arc, Mutex};
-
 use collector_core::dock::mqtt::MqttOverrideStore;
 use mlua::{Lua, Table, Value};
 
@@ -73,38 +71,23 @@ pub(crate) fn lua_to_json(value: Value) -> mlua::Result<serde_json::Value> {
     }
 }
 
-pub fn create_mqtt_table(
-    lua: &Lua,
-    store: MqttOverrideStore,
-    owned_topics: Arc<Mutex<Vec<String>>>,
-) -> mlua::Result<Table> {
+pub fn create_mqtt_table(lua: &Lua, store: MqttOverrideStore) -> mlua::Result<Table> {
     let table = lua.create_table()?;
-
-    {
-        let store = store.clone();
-        let owned_topics = owned_topics.clone();
-        table.set(
-            "set",
-            lua.create_function(move |_, (topic, value): (String, Value)| {
-                let json = lua_to_json(value)?;
-                store.set(topic.clone(), json);
-                let mut topics = owned_topics.lock().unwrap();
-                if !topics.contains(&topic) {
-                    topics.push(topic);
-                }
-                Ok(())
-            })?,
-        )?;
-    }
-
+    let lease = store.lease();
+    let writer = lease.clone();
     table.set(
-        "clear",
-        lua.create_function(move |_, topic: String| {
-            owned_topics.lock().unwrap().retain(|t| t != &topic);
-            store.clear(&topic);
+        "set",
+        lua.create_function(move |_, (topic, value): (String, Value)| {
+            writer.set(topic, lua_to_json(value)?);
             Ok(())
         })?,
     )?;
-
+    table.set(
+        "clear",
+        lua.create_function(move |_, topic: String| {
+            lease.clear(&topic);
+            Ok(())
+        })?,
+    )?;
     Ok(table)
 }

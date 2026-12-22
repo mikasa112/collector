@@ -2,9 +2,6 @@
   "product_type": "开发机测试",
   "project": "开发机测试",
   "program": {
-    "emu": {
-      "enable": false
-    },
     "http": {
       "enable": true,
       "ip": "0.0.0.0",
@@ -15,9 +12,6 @@
       "path": "lua_scripts"
     },
     "north_modbus": {
-      "enable": false
-    },
-    "eg25_gl": {
       "enable": false
     },
     "mqtt": {

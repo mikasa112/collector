@@ -1,4 +1,4 @@
-mod backoff;
+use crate::dev::backoff;
 mod device;
 mod downlink;
 mod runner;

@@ -55,7 +55,18 @@ fn main() {
         );
 
         let shutdown = ShutdownManager::new();
-        ApiApp::new("127.0.0.1".to_string(), 9091, None)
+        collector_core::command::commands().disable_control();
+        let management = std::sync::Arc::new(
+            collector_api::management::Management::new(
+                "config/config.json".into(),
+                "lua_scripts".into(),
+                tokio::fs::read_to_string("config/config.json")
+                    .await
+                    .unwrap_or_default(),
+            )
+            .unwrap(),
+        );
+        ApiApp::new("127.0.0.1".to_string(), 9091, management)
             .start(shutdown)
             .await;
     });

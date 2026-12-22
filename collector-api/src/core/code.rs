@@ -63,6 +63,9 @@ impl Code {
 
             // Service 层错误映射
             Code::ServiceError(service_err) => match service_err {
+                ServiceError::Unavailable(msg) => {
+                    (StatusCode::SERVICE_UNAVAILABLE, 503, msg.clone())
+                }
                 ServiceError::NotFound(msg) => (StatusCode::NOT_FOUND, 404, msg.clone()),
                 ServiceError::AlreadyExists(msg) => (StatusCode::CONFLICT, 409, msg.clone()),
                 ServiceError::InvalidParameter(msg) => (StatusCode::BAD_REQUEST, 400, msg.clone()),
@@ -88,14 +91,6 @@ impl Code {
                     503,
                     "服务暂时不可用".to_string(),
                 ),
-                ServiceError::TaosDb(err) => {
-                    tracing::error!("时序数据库错误: {}", err);
-                    (
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        503,
-                        "服务暂时不可用".to_string(),
-                    )
-                }
                 ServiceError::InternalError(msg) => {
                     (StatusCode::INTERNAL_SERVER_ERROR, 500, msg.clone())
                 }

@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,15 +11,10 @@ use collector_core::dev::manager::DevManager;
 use collector_core::dock::iec104::Iec104Server;
 use collector_core::dock::modbus::ModbusServer;
 use collector_core::dock::mqtt::client::MqttClient;
-use collector_core::runtime::core::get_runtime;
 use collector_core::shutdown::ShutdownManager;
 use collector_core::utils::database::close_database;
 use collector_core::utils::database::{DatabaseConfig, init_database};
-use collector_core::utils::eg25::{Eg25Info, Eg25Poller};
-use collector_core::utils::taos::init_taos;
-use collector_engine::emu::core::Emu;
 use collector_script::ScriptManager;
-use tokio::sync::{Mutex, watch};
 use tracing::error;
 use tracing_error::ErrorLayer;
 use tracing_log::LogTracer;
@@ -38,10 +32,6 @@ pub fn init_tracing() -> Vec<tracing_appender::non_blocking::WorkerGuard> {
     let api_appender = tracing_appender::rolling::daily("logs", "api");
     let (non_blocking_api, guard_api) = tracing_appender::non_blocking(api_appender);
     guards.push(guard_api);
-
-    let engine_appender = tracing_appender::rolling::daily("logs", "engine");
-    let (non_blocking_engine, guard_engine) = tracing_appender::non_blocking(engine_appender);
-    guards.push(guard_engine);
 
     let script_appender = tracing_appender::rolling::daily("logs", "script");
     let (non_blocking_script, guard_script) = tracing_appender::non_blocking(script_appender);
@@ -74,13 +64,6 @@ pub fn init_tracing() -> Vec<tracing_appender::non_blocking::WorkerGuard> {
         .with_writer(non_blocking_collector)
         .with_filter(EnvFilter::new("collector_core=debug"));
 
-    // 引擎模块文件层 - 只记录 collector_engine 模块的日志
-    let engine_layer = fmt::layer()
-        .with_span_events(FmtSpan::CLOSE)
-        .with_ansi(false)
-        .with_writer(non_blocking_engine)
-        .with_filter(EnvFilter::new("collector_engine=debug"));
-
     // Lua 脚本子系统文件层
     let script_layer = fmt::layer()
         .with_span_events(FmtSpan::CLOSE)
@@ -94,7 +77,6 @@ pub fn init_tracing() -> Vec<tracing_appender::non_blocking::WorkerGuard> {
         .with(env_filter)
         .with(api_layer)
         .with(collector_layer)
-        .with(engine_layer)
         .with(script_layer)
         .with(fmt_layer);
     tracing::subscriber::set_global_default(collector).expect("Tracing collect error");
@@ -119,48 +101,6 @@ fn init_mqtt_client(project: &mut config::Project) -> Option<MqttClient> {
     }
 }
 
-/// 构建设备管理器；若启用虚拟设备引擎（EMU），额外挂载虚拟设备
-async fn build_dev_manager(
-    devices: HashMap<String, config::Device>,
-    can_bus: SharedCanBus,
-) -> DevManager {
-    let mut manager = DevManager::new(devices, can_bus);
-
-    if config_provider().program().emu.enable {
-        // 只有开启 TDengine 落库策略才初始化连接，未部署 TDengine 的项目不应因此启动失败
-        if config_provider().program().emu.strategies.taos_writer {
-            init_taos().await.expect("taos数据库初始化失败");
-        }
-        if let Err(e) = get_runtime().await {
-            tracing::error!("EMU运行时配置错误: {}", e);
-        }
-        let emu = Emu::new().await;
-        manager
-            .add_device(Arc::new(Mutex::new(Box::new(emu))))
-            .await;
-    }
-    // 协调控制（AGC/AVC）已并入 EMU，由 program.emu.strategies.coordinator 控制，
-    // 在 Emu::new 内部按需注册，这里不再单独构建虚拟设备
-
-    manager
-}
-
-/// 启动移远 EG25-GL 4G 模块状态采集（独立于 DataCenter，直接通过 WebSocket 推送）
-fn start_eg25_poller(shutdown: &ShutdownManager) -> Option<watch::Receiver<Eg25Info>> {
-    if !config_provider().program().eg25_gl.enable {
-        return None;
-    }
-    const EG25_SERIAL_PATH: &str = "/dev/ttyUSB2";
-    const EG25_BAUD_RATE: u32 = 115200;
-    const EG25_POLL_INTERVAL: Duration = Duration::from_secs(30);
-    Some(Eg25Poller::spawn(
-        EG25_SERIAL_PATH.to_string(),
-        EG25_BAUD_RATE,
-        EG25_POLL_INTERVAL,
-        shutdown.child_token(),
-    ))
-}
-
 /// 按配置启动北向 Modbus TCP 服务器（未启用时跳过）
 fn start_north_modbus_server(shutdown: ShutdownManager) {
     let program = &config_provider().program().north_modbus;
@@ -174,7 +114,7 @@ fn start_north_modbus_server(shutdown: ShutdownManager) {
     match addr.parse() {
         Ok(addr) => match ModbusServer::new(&program.north_modbus_conf, addr) {
             Ok(server) => {
-                tokio::spawn(server.start(shutdown));
+                shutdown.spawn("northbound", server.start(shutdown.clone()));
             }
             Err(e) => error!("北向Modbus配置加载失败: {}", e),
         },
@@ -191,7 +131,7 @@ fn start_north_iec104_server(shutdown: ShutdownManager) {
     }
     match Iec104Server::new(&program.conf, program) {
         Ok(server) => {
-            tokio::spawn(server.start(shutdown));
+            shutdown.spawn("northbound", server.start(shutdown.clone()));
         }
         Err(e) => error!("北向IEC104配置加载失败: {}", e),
     }
@@ -206,13 +146,16 @@ fn start_north_iec104_server(_shutdown: ShutdownManager) {
 }
 
 /// 启动 HTTP/WebSocket API 服务器（未启用时跳过）
-fn start_api_server(eg25_rx: Option<watch::Receiver<Eg25Info>>, shutdown: ShutdownManager) {
+fn start_api_server(
+    shutdown: ShutdownManager,
+    management: Arc<collector_api::management::Management>,
+) {
     let program = &config_provider().program().http;
     if !program.enable {
         return;
     }
-    let api_server = ApiApp::new(program.ip.clone(), program.port, eg25_rx);
-    tokio::spawn(api_server.start(shutdown));
+    let api_server = ApiApp::new(program.ip.clone(), program.port, management);
+    shutdown.spawn("api", api_server.start(shutdown.clone()));
 }
 
 /// 启动 Lua 脚本模组引擎（未启用时跳过）
@@ -229,7 +172,7 @@ fn start_script_engine(
     let override_store = mqtt_client.map(|c| c.override_store.clone());
     let script_manager = ScriptManager::new(override_store, Some(can_bus));
     let script_token = shutdown.child_token();
-    tokio::spawn(async move {
+    shutdown.spawn("scripts", async move {
         if let Err(err) = script_manager.run(&path, script_token).await {
             error!("脚本模组引擎异常: {}", err);
         }
@@ -238,18 +181,18 @@ fn start_script_engine(
 
 /// 优雅关闭所有组件
 async fn shutdown_all(mut manager: DevManager, mqtt_client: Option<MqttClient>) {
-    manager.stop_all().await;
-    close_database().await;
     if let Some(client) = mqtt_client.as_ref()
         && let Err(err) = client.stop().await
     {
         error!("failed to stop mqtt client: {}", err);
     }
+    manager.stop_all().await;
+    close_database().await;
 }
 
 pub async fn cmd() {
     let args = Args::parse();
-    let mut project = match config::Configuration::new(args.config).await {
+    let mut project = match config::Configuration::new(args.config.clone()).await {
         Ok(p) => p,
         Err(e) => {
             error!("{}", e);
@@ -258,6 +201,7 @@ pub async fn cmd() {
     };
     project.load_device_configs().await;
     init_config_provider(project.project.program.clone());
+    collector_core::command::commands().disable_control();
 
     // 创建统一的关闭管理器
     let shutdown = ShutdownManager::new();
@@ -266,31 +210,40 @@ pub async fn cmd() {
 
     let mqtt_client = init_mqtt_client(&mut project.project);
 
-    // 数据库连接池需要在设备管理器（含虚拟设备引擎）启动前初始化好,
-    // 且用户登录等 API 也依赖它,因此无条件初始化,不再受 emu.enable 影响
-    let _sql_pool = init_database(DatabaseConfig::default())
+    // 管理 API 使用 SQLite，独立于设备和脚本生命周期初始化。
+    init_database(DatabaseConfig::default())
         .await
         .expect("数据库初始化失败");
 
     let devices = std::mem::take(&mut project.project.devices);
-    let mut manager = build_dev_manager(devices, can_bus.clone()).await;
+    let mut manager = DevManager::new(devices, can_bus.clone());
     manager.start_all().await;
-
-    let eg25_rx = start_eg25_poller(&shutdown);
 
     start_north_modbus_server(shutdown.clone());
 
     start_north_iec104_server(shutdown.clone());
 
-    start_api_server(eg25_rx, shutdown.clone());
+    let management = Arc::new(
+        collector_api::management::Management::new(
+            args.config.clone().into(),
+            config_provider().program().mod_.path.clone().into(),
+            project.source.clone(),
+        )
+        .expect("管理路径初始化失败"),
+    );
+    start_api_server(shutdown.clone(), management);
 
     start_script_engine(mqtt_client.as_ref(), can_bus, &shutdown);
 
     // 在后台监听关闭信号
-    tokio::spawn(shutdown.clone().listen_shutdown_signal());
+    let signal_task = tokio::spawn(shutdown.clone().listen_shutdown_signal());
 
     // 等待关闭信号
     shutdown.wait_for_shutdown().await;
 
+    collector_core::command::commands().unavailable("application stopping");
+    signal_task.abort();
+    let _ = signal_task.await;
+    shutdown.join(Duration::from_secs(10)).await;
     shutdown_all(manager, mqtt_client).await;
 }

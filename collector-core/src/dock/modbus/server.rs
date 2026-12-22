@@ -3,7 +3,6 @@ use std::{collections::HashMap, net::SocketAddr, path::Path, sync::Arc};
 use parking_lot::RwLock;
 
 use futures::future;
-use tokio::sync::mpsc;
 use tokio_modbus::server::tcp::{Server, accept_tcp_connection};
 use tokio_modbus::{ExceptionCode, Response, SlaveRequest};
 
@@ -29,7 +28,9 @@ enum WriteRequest {
 
 struct ServiceState {
     table: RwLock<Arc<RegisterTable>>,
-    write_tx: mpsc::Sender<WriteRequest>,
+    configs: Arc<NorthboundConfigs>,
+    coil_index: HashMap<u16, usize>,
+    holding_index: HashMap<u16, usize>,
 }
 
 /// Modbus 服务实例，实现 tokio_modbus::server::Service。
@@ -49,6 +50,15 @@ impl tokio_modbus::server::Service for ModbusService {
 }
 
 impl ModbusService {
+    fn write(&self, request: WriteRequest) -> Result<(), ExceptionCode> {
+        dispatch_write(
+            &self.0.configs,
+            &self.0.coil_index,
+            &self.0.holding_index,
+            request,
+        )
+    }
+
     /// 读锁只持有 Arc clone 的瞬间，随后无锁访问表数据
     fn table(&self) -> Arc<RegisterTable> {
         self.0.table.read().clone()
@@ -69,33 +79,21 @@ impl ModbusService {
                 Response::ReadHoldingRegisters(self.table().read_holding_registers(addr, cnt)),
             ),
             tokio_modbus::Request::WriteSingleCoil(addr, value) => {
-                let _ = self
-                    .0
-                    .write_tx
-                    .try_send(WriteRequest::SingleCoil(addr, value));
+                self.write(WriteRequest::SingleCoil(addr, value))?;
                 Ok(Response::WriteSingleCoil(addr, value))
             }
             tokio_modbus::Request::WriteMultipleCoils(addr, coils) => {
                 let cnt = coils.len() as u16;
-                let _ = self
-                    .0
-                    .write_tx
-                    .try_send(WriteRequest::MultipleCoils(addr, coils.into_owned()));
+                self.write(WriteRequest::MultipleCoils(addr, coils.into_owned()))?;
                 Ok(Response::WriteMultipleCoils(addr, cnt))
             }
             tokio_modbus::Request::WriteSingleRegister(addr, value) => {
-                let _ = self
-                    .0
-                    .write_tx
-                    .try_send(WriteRequest::SingleRegister(addr, value));
+                self.write(WriteRequest::SingleRegister(addr, value))?;
                 Ok(Response::WriteSingleRegister(addr, value))
             }
             tokio_modbus::Request::WriteMultipleRegisters(addr, regs) => {
                 let cnt = regs.len() as u16;
-                let _ = self
-                    .0
-                    .write_tx
-                    .try_send(WriteRequest::MultipleRegisters(addr, regs.into_owned()));
+                self.write(WriteRequest::MultipleRegisters(addr, regs.into_owned()))?;
                 Ok(Response::WriteMultipleRegisters(addr, cnt))
             }
             _ => Err(ExceptionCode::IllegalFunction),
@@ -124,13 +122,6 @@ impl ModbusServer {
     }
 
     pub async fn start(self, shutdown: ShutdownManager) {
-        let (write_tx, write_rx) = mpsc::channel::<WriteRequest>(32);
-
-        let state = Arc::new(ServiceState {
-            table: RwLock::new(Arc::new(RegisterTable::new())),
-            write_tx,
-        });
-
         // 按设备分组，构建 point_id -> 配置下标 的索引
         let mut by_dev: HashMap<String, HashMap<u32, Vec<usize>>> = HashMap::new();
         for (i, cfg) in self.configs.iter().enumerate() {
@@ -156,15 +147,20 @@ impl ModbusServer {
                 _ => {}
             }
         }
-        let coil_index = Arc::new(coil_index);
-        let holding_index = Arc::new(holding_index);
+        let state = Arc::new(ServiceState {
+            table: RwLock::new(Arc::new(RegisterTable::new())),
+            configs: self.configs.clone(),
+            coil_index,
+            holding_index,
+        });
+        let mut tasks = tokio::task::JoinSet::new();
 
         // 为每个设备启动订阅任务，监听 DataCenter 更新并写入寄存器表
         for (dev, point_index) in by_dev {
             let state = state.clone();
             let configs = self.configs.clone();
             let shutdown = shutdown.clone();
-            tokio::spawn(async move {
+            tasks.spawn(async move {
                 // 等待设备注册到 DataCenter，期间每 500ms 重试一次
                 let mut rx = loop {
                     if let Some(rx) = data_center().subscribe(&dev) {
@@ -179,7 +175,8 @@ impl ModbusServer {
                 // 若不先处理这份初始快照，订阅前就已存在、之后数值又不再变化的点位
                 // （如稳定的电网频率）永远不会写入寄存器表，北向读到的就是 0。
                 let apply = |snapshot: &[crate::core::point::DataPoint]| {
-                    let current = state.table.read().clone();
+                    let mut table_guard = state.table.write();
+                    let current = table_guard.clone();
                     let mut new_tbl = (*current).clone();
                     for point in snapshot.iter() {
                         let Some(cfg_indices) = point_index.get(&point.id) else {
@@ -208,7 +205,7 @@ impl ModbusServer {
                             }
                         }
                     }
-                    *state.table.write() = Arc::new(new_tbl);
+                    *table_guard = Arc::new(new_tbl);
                 };
                 let initial = rx.borrow_and_update().clone();
                 apply(&initial);
@@ -219,23 +216,6 @@ impl ModbusServer {
                             if changed.is_err() { break; }
                             let snapshot = rx.borrow_and_update().clone();
                             apply(&snapshot);
-                        }
-                    }
-                }
-            });
-        }
-
-        // 写操作派发任务：接收写请求，异步下发到 DataCenter
-        {
-            let configs = self.configs.clone();
-            let shutdown = shutdown.clone();
-            tokio::spawn(async move {
-                let mut rx = write_rx;
-                loop {
-                    tokio::select! {
-                        _ = shutdown.wait_for_shutdown() => break,
-                        Some(req) = rx.recv() => {
-                            dispatch_write(&configs, &coil_index, &holding_index, req).await;
                         }
                     }
                 }
@@ -271,97 +251,115 @@ impl ModbusServer {
         {
             tracing::error!("[北向Modbus] 服务器错误: {}", e);
         }
+        tasks.abort_all();
+        while tasks.join_next().await.is_some() {}
     }
 }
 
-async fn dispatch_write(
+fn dispatch_write(
     configs: &[NorthboundConfig],
     coil_index: &HashMap<u16, usize>,
     holding_index: &HashMap<u16, usize>,
     req: WriteRequest,
-) {
-    // EMU 控制源为本地时不允许北向下发（未启用 EMU 时默认放行），运行模式点位除外
-    let blocked = match crate::runtime::core::get_runtime().await {
-        Ok(runtime) => !runtime.emu_runtime.allow_remote_dispatch(),
-        Err(_) => false,
+) -> Result<(), ExceptionCode> {
+    let (index, address, values) = match req {
+        WriteRequest::SingleRegister(a, v) => (holding_index, a, vec![v]),
+        WriteRequest::SingleCoil(a, v) => (coil_index, a, vec![u16::from(v)]),
+        WriteRequest::MultipleRegisters(a, v) => (holding_index, a, v),
+        WriteRequest::MultipleCoils(a, v) => {
+            (coil_index, a, v.into_iter().map(u16::from).collect())
+        }
     };
-    let allowed = |cfg: &NorthboundConfig| {
-        let ok = !blocked
-            || crate::runtime::emu::is_run_mode_point(
-                &cfg.point_source.source,
-                Some(cfg.point_source.point_id),
-                None,
+    if values.is_empty() {
+        return Err(ExceptionCode::IllegalDataValue);
+    }
+    let input = values
+        .into_iter()
+        .enumerate()
+        .map(|(offset, value)| {
+            let address = address
+                .checked_add(u16::try_from(offset).map_err(|_| ExceptionCode::IllegalDataAddress)?)
+                .ok_or(ExceptionCode::IllegalDataAddress)?;
+            let cfg = &configs[*index
+                .get(&address)
+                .ok_or(ExceptionCode::IllegalDataAddress)?];
+            tracing::debug!(point = %cfg.name, address, "admitting Modbus write");
+            Ok(crate::command::Command {
+                device: cfg.point_source.source.clone(),
+                point: down!(id: cfg.point_source.point_id, cfg.restore_val(value)),
+            })
+        })
+        .collect::<Result<Vec<_>, ExceptionCode>>()?;
+    match crate::command::commands().submit(data_center(), crate::command::Origin::Modbus, input) {
+        Ok(receipt) if receipt.all_accepted() => Ok(()),
+        Ok(receipt) => {
+            tracing::warn!(
+                ?receipt,
+                "Modbus write partially or fully rejected; not device completion"
             );
-        if !ok {
-            tracing::warn!("[北向Modbus] EMU控制源为本地, 已忽略北向下发 {}", cfg.name);
+            Err(ExceptionCode::ServerDeviceBusy)
         }
-        ok
-    };
-    match req {
-        WriteRequest::SingleRegister(addr, value) => {
-            if let Some(&ci) = holding_index.get(&addr) {
-                let cfg = &configs[ci];
-                if !allowed(cfg) {
-                    return;
-                }
-                tracing::info!("[北向Modbus] ↓ {}", cfg.name);
-                let _ = data_center()
-                    .dispatch(
-                        &cfg.point_source.source,
-                        vec![down!(id: cfg.point_source.point_id, cfg.restore_val(value))],
-                    )
-                    .await;
-            }
+        Err(error) => {
+            tracing::warn!(%error, "Modbus write rejected");
+            Err(ExceptionCode::ServerDeviceFailure)
         }
-        WriteRequest::SingleCoil(addr, value) => {
-            if let Some(&ci) = coil_index.get(&addr) {
-                let cfg = &configs[ci];
-                if !allowed(cfg) {
-                    return;
-                }
-                tracing::info!("[北向Modbus] ↓ {}", cfg.name);
-                let _ = data_center()
-                    .dispatch(
-                        &cfg.point_source.source,
-                        vec![
-                            down!(id: cfg.point_source.point_id, cfg.restore_val(u16::from(value))),
-                        ],
-                    )
-                    .await;
-            }
-        }
-        WriteRequest::MultipleRegisters(addr, values) => {
-            for (offset, value) in values.into_iter().enumerate() {
-                let a = addr.saturating_add(offset as u16);
-                if let Some(&ci) = holding_index.get(&a) {
-                    let cfg = &configs[ci];
-                    if !allowed(cfg) {
-                        continue;
-                    }
-                    tracing::info!("[北向Modbus] ↓ {}", cfg.name);
-                    let _ = data_center()
-                        .dispatch(
-                            &cfg.point_source.source,
-                            vec![down!(id: cfg.point_source.point_id, cfg.restore_val(value))],
-                        )
-                        .await;
-                }
-            }
-        }
-        WriteRequest::MultipleCoils(addr, values) => {
-            for (offset, value) in values.into_iter().enumerate() {
-                let a = addr.saturating_add(offset as u16);
-                if let Some(&ci) = coil_index.get(&a) {
-                    let cfg = &configs[ci];
-                    if !allowed(cfg) {
-                        continue;
-                    }
-                    tracing::info!("[北向Modbus] ↓ {}", cfg.name);
-                    let _ = data_center()
-                        .dispatch(&cfg.point_source.source, vec![down!(id: cfg.point_source.point_id, cfg.restore_val(u16::from(value)))])
-                        .await;
-                }
-            }
-        }
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    use crate::config::{modbus_conf::ModbusDataType, north_modbus_conf::PointSource};
+
+    #[tokio::test]
+    async fn invalid_batch_and_full_queue_do_not_acknowledge_success() {
+        crate::command::commands().disable_control();
+        let device = "modbus-admission-regression";
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        data_center().attach_downlink(device, tx).unwrap();
+        let service = ModbusService(Arc::new(ServiceState {
+            table: RwLock::new(Arc::new(RegisterTable::new())),
+            configs: Arc::new(vec![NorthboundConfig {
+                register_address: 0,
+                name: "test".into(),
+                register_type: RegisterType::HoldingRegisters,
+                data_type: ModbusDataType::U16,
+                scale: 1.0,
+                offset: 0.0,
+                byte_order: None,
+                point_source: PointSource {
+                    source: device.into(),
+                    point_id: 1,
+                    point_key: "test".into(),
+                },
+            }]),
+            coil_index: HashMap::new(),
+            holding_index: HashMap::from([(0, 0)]),
+        }));
+        assert!(matches!(
+            service.handle(tokio_modbus::Request::WriteMultipleRegisters(
+                0,
+                vec![1, 2].into()
+            )),
+            Err(ExceptionCode::IllegalDataAddress)
+        ));
+        assert!(rx.try_recv().is_err());
+        assert!(
+            service
+                .handle(tokio_modbus::Request::WriteSingleRegister(0, 1))
+                .is_ok()
+        );
+        assert!(matches!(
+            service.handle(tokio_modbus::Request::WriteSingleRegister(0, 2)),
+            Err(ExceptionCode::ServerDeviceBusy)
+        ));
+        assert_eq!(rx.try_recv().unwrap().len(), 1);
+        drop(rx);
+        assert!(
+            service
+                .handle(tokio_modbus::Request::WriteSingleRegister(0, 3))
+                .is_err()
+        );
+        data_center().detach_downlink(device);
     }
 }

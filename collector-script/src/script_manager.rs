@@ -1,7 +1,6 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
-    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -24,8 +23,6 @@ const DEBOUNCE: Duration = Duration::from_millis(200);
 struct ScriptInstance {
     handle: ModEngineHandle,
     join: tokio::task::JoinHandle<()>,
-    owned_topics: Arc<Mutex<Vec<String>>>,
-    override_store: Option<MqttOverrideStore>,
     bus: GlobalBus,
     /// 在 `bus` 中登记时使用的 key（脚本路径字符串），卸载时用于反注册
     key: String,
@@ -45,11 +42,9 @@ impl ScriptInstance {
         bus: GlobalBus,
         db_perm: DbPerm,
     ) -> Option<Self> {
-        let owned_topics: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let key = meta.path.to_string_lossy().to_string();
         let (engine, handle) = match ModEngine::create(
             override_store.clone(),
-            owned_topics.clone(),
             store,
             can_bus,
             script_dir,
@@ -68,7 +63,7 @@ impl ScriptInstance {
         bus.register(key.clone(), meta.name.clone(), handle.clone());
 
         let name = meta.name.clone();
-        let join = tokio::spawn(async move {
+        let mut join = tokio::spawn(async move {
             if let Err(e) = engine.run().await {
                 tracing::error!("[mod:{}] 引擎运行错误: {}", name, e);
             }
@@ -77,7 +72,13 @@ impl ScriptInstance {
         if let Err(e) = handle.load_script(&meta.source).await {
             tracing::error!("[mod:{}] {}", meta.name, e);
             handle.shutdown();
-            let _ = join.await;
+            if tokio::time::timeout(Duration::from_secs(5), &mut join)
+                .await
+                .is_err()
+            {
+                join.abort();
+                let _ = join.await;
+            }
             bus.unregister(&key);
             return None;
         }
@@ -85,22 +86,29 @@ impl ScriptInstance {
         Some(Self {
             handle,
             join,
-            owned_topics,
-            override_store,
             bus,
             key,
             db_perm,
         })
     }
 
-    async fn shutdown(self) {
+    async fn shutdown(mut self) {
         self.handle.shutdown();
-        let _ = self.join.await;
-        self.bus.unregister(&self.key);
-        if let Some(store) = self.override_store {
-            let topics = self.owned_topics.lock().unwrap();
-            store.clear_all(&topics);
+        if tokio::time::timeout(Duration::from_secs(5), &mut self.join)
+            .await
+            .is_err()
+        {
+            tracing::warn!(script = %self.key, "script shutdown timed out; aborting");
+            self.join.abort();
+            let _ = (&mut self.join).await;
         }
+    }
+}
+
+impl Drop for ScriptInstance {
+    fn drop(&mut self) {
+        self.join.abort();
+        self.bus.unregister(&self.key);
     }
 }
 
@@ -516,4 +524,35 @@ fn resolve_load_order(metas: Vec<ScriptMeta>) -> (Vec<ScriptMeta>, Vec<(String, 
         .collect();
 
     (sorted_metas, skipped)
+}
+
+#[cfg(test)]
+mod resource_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn failed_load_releases_override_and_virtual_device() {
+        let overrides = MqttOverrideStore::new();
+        let bus = GlobalBus::new();
+        let meta = ScriptMeta {
+            path: PathBuf::from("failed-resource-test.lua"),
+            name: "failed-resource-test".into(), description: String::new(), depends: vec![],
+            source: "override.set('failed-resource-test', { value = 1 }); dc.register('failed-resource-test'); error('expected failure')".into(),
+        };
+        let instance = ScriptInstance::spawn(
+            &meta,
+            Some(overrides.clone()),
+            new_store(),
+            None,
+            std::env::temp_dir(),
+            std::env::temp_dir().join("unused-script-save.json"),
+            bus.clone(),
+            DbPerm::default(),
+        )
+        .await;
+        assert!(instance.is_none());
+        assert!(overrides.get("failed-resource-test").is_none());
+        assert!(!collector_core::center::data_center().has_downlink("failed-resource-test"));
+        assert!(bus.list().is_empty());
+    }
 }

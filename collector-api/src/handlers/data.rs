@@ -23,12 +23,34 @@ pub struct RequestDataParam {
 }
 
 #[handler]
-pub async fn set(req: &mut Request) -> ApiResult<ObjResponse<()>> {
+pub async fn set(
+    req: &mut Request,
+) -> ApiResult<ObjResponse<collector_core::command::BatchReceipt>> {
     let params = req.parse_json::<RequestDataParams>().await?;
     params.validate()?;
     let service = DataService::new()?;
-    service.set(params).await?;
-    Ok(ObjResponse::ok(()))
+    let commands = params
+        .points
+        .into_iter()
+        .map(|p| {
+            let point = match (p.point_id, p.point_key) {
+                (Some(id), None) => collector_core::core::point::DownDataPoint::by_id(id, p.value),
+                (None, Some(key)) if !key.trim().is_empty() => {
+                    collector_core::core::point::DownDataPoint::by_key(key, p.value)
+                }
+                _ => {
+                    return Err(crate::services::ServiceError::invalid_parameter(
+                        "point_id 与 point_key 必须且只能提供一个",
+                    ));
+                }
+            };
+            Ok(collector_core::command::Command {
+                device: p.dev_id,
+                point,
+            })
+        })
+        .collect::<Result<Vec<_>, crate::services::ServiceError>>()?;
+    Ok(ObjResponse::ok(service.set(commands)?))
 }
 
 #[handler]

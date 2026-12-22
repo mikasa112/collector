@@ -90,7 +90,8 @@ fn append_status_and_faults(lua: &Lua, t: &Table, point: &DataPoint) -> mlua::Re
 
 pub fn create_dc_table(
     lua: &Lua,
-    watch_tx: mpsc::UnboundedSender<(String, Arc<[DataPoint]>)>,
+    watch_tx: mpsc::Sender<(String, Arc<[DataPoint]>)>,
+    watch_tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 ) -> mlua::Result<Table> {
     let dc_table = lua.create_table()?;
 
@@ -183,15 +184,9 @@ pub fn create_dc_table(
                         }
                         _ => return Err(mlua::Error::runtime("point_mark 必须是整数或字符串")),
                     };
-                    if let Ok(runtime) = collector_core::runtime::core::get_runtime().await
-                        && !runtime.emu_runtime.allow_remote_dispatch()
-                        && !collector_core::runtime::emu::is_run_mode_down(&dev_id, &down)
-                    {
-                        return Err(mlua::Error::runtime("EMU控制源为本地，脚本引擎不允许下发"));
-                    }
-                    c.dispatch(&dev_id, vec![down])
-                        .await
-                        .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+                    collector_core::command::commands()
+                        .submit_one(c, collector_core::command::Origin::Script, dev_id, down)
+                        .map_err(mlua::Error::external)?;
                     Ok(())
                 },
             )?,
@@ -217,14 +212,15 @@ pub fn create_dc_table(
                         set.insert(dev_id.clone());
                         let tx = watch_tx.clone();
                         let dev_id_task = dev_id.clone();
-                        tokio::spawn(async move {
+                        let task = tokio::spawn(async move {
                             while rx.changed().await.is_ok() {
                                 let snap = rx.borrow_and_update().clone();
-                                if tx.send((dev_id_task.clone(), snap)).is_err() {
+                                if tx.send((dev_id_task.clone(), snap)).await.is_err() {
                                     break;
                                 }
                             }
                         });
+                        watch_tasks.lock().unwrap().push(task);
                         tracing::info!("[mod] dc.watch: 开始监听设备 {}", dev_id);
                     }
                 }

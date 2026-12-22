@@ -1,4 +1,4 @@
-//! 北向 IEC 104 子站：把 DataCenter 里的数据（含 `emu` 等引擎数据）转发给上级主站，
+//! 北向 IEC 104 子站：把 DataCenter 里的数据转发给上级主站，
 //! 并把上级的遥控、遥调命令下发回 DataCenter。
 //!
 //! - 上行：订阅点表里涉及的每个设备，变化（超出死区）时以 COT=突发 上送；设备通讯故障时品质置无效；
@@ -69,11 +69,11 @@ impl Iec104Server {
     }
 
     pub async fn start(self, shutdown: ShutdownManager) {
-        self.start_inner(shutdown, true).await;
+        self.start_inner(shutdown).await;
     }
 
-    /// `check_emu_gate` 为 false 时跳过 EMU 控制源检查（仅供测试，没有 EMU 运行时）。
-    async fn start_inner(self, shutdown: ShutdownManager, check_emu_gate: bool) {
+    /// Start the server using application command admission.
+    async fn start_inner(self, shutdown: ShutdownManager) {
         let initial: Vec<SlavePoint> = self
             .configs
             .iter()
@@ -102,7 +102,6 @@ impl Iec104Server {
             self.configs.clone(),
             self.select_timeout,
             self.require_select,
-            check_emu_gate,
             Handle::current(),
         ));
         slave.set_command_handler(move |cmd| ctl.handle(cmd));
@@ -286,8 +285,6 @@ struct CommandCtl {
     selected: Mutex<HashMap<(i32, i32), Instant>>,
     select_timeout: Duration,
     require_select: bool,
-    /// 是否检查 EMU 控制源；单测里没有 EMU 运行时，关闭
-    check_emu_gate: bool,
     handle: Handle,
 }
 
@@ -296,7 +293,6 @@ impl CommandCtl {
         configs: Arc<NorthIec104Configs>,
         select_timeout: Duration,
         require_select: bool,
-        check_emu_gate: bool,
         handle: Handle,
     ) -> Self {
         let index = configs
@@ -311,7 +307,6 @@ impl CommandCtl {
             selected: Mutex::new(HashMap::new()),
             select_timeout,
             require_select,
-            check_emu_gate,
             handle,
         }
     }
@@ -339,10 +334,7 @@ impl CommandCtl {
 
         if cmd.select {
             // 预置前先确认下发条件，避免选择成功、执行才失败
-            if !self
-                .handle
-                .block_on(can_dispatch(&cfg.source, &down, self.check_emu_gate))
-            {
+            if !self.handle.block_on(can_dispatch(&cfg.source, &down)) {
                 return false;
             }
             let mut selected = self.selected.lock();
@@ -364,14 +356,18 @@ impl CommandCtl {
         }
         tracing::info!("[北向IEC104] ↓ {}", cfg.name);
         let source = cfg.source.clone();
-        let check_emu_gate = self.check_emu_gate;
         self.handle.block_on(async move {
             tokio::time::timeout(DISPATCH_TIMEOUT, async {
-                if !can_dispatch(&source, &down, check_emu_gate).await {
+                if !can_dispatch(&source, &down).await {
                     return false;
                 }
-                match data_center().dispatch(&source, vec![down]).await {
-                    Ok(()) => true,
+                match crate::command::commands().submit_one(
+                    data_center(),
+                    crate::command::Origin::Iec104,
+                    source,
+                    down,
+                ) {
+                    Ok(_) => true,
                     Err(e) => {
                         tracing::error!("[北向IEC104] 下发失败: {}", e);
                         false
@@ -387,26 +383,20 @@ impl CommandCtl {
     }
 }
 
-/// 先问北向门禁（如协调控制器的远方/就地）；
-/// EMU 控制源为本地时不允许北向下发（未启用 EMU 时默认放行），运行模式点位除外；
-/// 目标设备没有下行通道时也无法下发。
-async fn can_dispatch(source: &str, down: &DownDataPoint, check_emu_gate: bool) -> bool {
-    if !crate::dispatch::northbound_allows(source, down) {
-        tracing::warn!("[北向IEC104] 设备 {} 当前不接受北向下发", source);
-        return false;
+async fn can_dispatch(source: &str, down: &DownDataPoint) -> bool {
+    let command = crate::command::Command {
+        device: source.into(),
+        point: down.clone(),
+    };
+    match crate::command::commands().validate(
+        data_center(),
+        crate::command::Origin::Iec104,
+        &[command],
+    ) {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, "IEC104 command rejected");
+            false
+        }
     }
-    if !data_center().has_downlink(source) {
-        tracing::warn!("[北向IEC104] 设备 {} 没有下行通道", source);
-        return false;
-    }
-    let blocked = check_emu_gate
-        && match crate::runtime::core::get_runtime().await {
-            Ok(runtime) => !runtime.emu_runtime.allow_remote_dispatch(),
-            Err(_) => false,
-        };
-    if blocked && !crate::runtime::emu::is_run_mode_down(source, down) {
-        tracing::warn!("[北向IEC104] EMU控制源为本地, 已拒绝北向下发");
-        return false;
-    }
-    true
 }

@@ -118,11 +118,11 @@ export function getConfig(): Promise<string> {
   return request<string>('/v1/system/config')
 }
 
-export function putConfig(content: string): Promise<void> {
+export function putConfig(content: string, expected_content: string): Promise<void> {
   return request<void>('/v1/system/config', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, expected_content }),
   })
 }
 
@@ -136,9 +136,11 @@ export function listBackups(): Promise<BackupInfo[]> {
   return request<BackupInfo[]>('/v1/system/backups')
 }
 
-export function restoreBackup(name: string): Promise<void> {
+export function restoreBackup(name: string, expected_content: string): Promise<void> {
   return request<void>(`/v1/system/backups/${encodeURIComponent(name)}/restore`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expected_content }),
   })
 }
 
@@ -169,11 +171,11 @@ export function getScript(path: string): Promise<string> {
   return request<string>(`/v1/system/scripts/file?path=${encodeURIComponent(path)}`)
 }
 
-export function saveScript(path: string, content: string): Promise<void> {
+export function saveScript(path: string, content: string, expected_content: string): Promise<void> {
   return request<void>('/v1/system/scripts/file', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path, content }),
+    body: JSON.stringify({ path, content, expected_content }),
   })
 }
 
@@ -185,9 +187,11 @@ export function createScript(path: string, content: string): Promise<void> {
   })
 }
 
-export function deleteScript(path: string): Promise<void> {
+export function deleteScript(path: string, expected_content: string): Promise<void> {
   return request<void>(`/v1/system/scripts/file?path=${encodeURIComponent(path)}`, {
     method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expected_content }),
   })
 }
 
@@ -242,10 +246,21 @@ export interface SetPointParam {
 }
 
 // 对应后端 POST /v1/data/set（需要 admin 角色），value 为数字或数字数组
-export function setPoints(points: SetPointParam[]): Promise<void> {
-  return request<void>('/v1/data/set', {
+interface CommandReceipt {
+  items: { index: number; id: number; device: string; status: 'accepted' | 'rejected'; error: string | null }[]
+}
+
+export async function setPoints(points: SetPointParam[]): Promise<void> {
+  const receipt = await request<CommandReceipt>('/v1/data/set', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ points }),
   })
+  const rejected = receipt.items.filter((item) => item.status === 'rejected')
+  if (rejected.length) {
+    throw new ApiError(409, `已接受 ${receipt.items.length - rejected.length} 项，拒绝 ${rejected.length} 项：${rejected.map((item) => item.error).join('；')}`)
+  }
 }
+
+export interface ConfigState { config_path: string; active_script_dir: string; restart_required: boolean }
+export function getConfigState(): Promise<ConfigState> { return request<ConfigState>('/v1/system/config-state') }

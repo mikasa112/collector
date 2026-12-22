@@ -76,7 +76,7 @@ impl DataCenter {
 
     /// 注册一个下发前拦截器
     ///
-    /// 业务模块（EMU充放电许可、防逆流、需量控制……）通过实现
+    /// 业务模块通过实现
     /// [`DispatchInterceptor`] 并调用本方法接入下发流程，`DataCenter`
     /// 本身不感知任何具体业务规则，只负责按注册顺序依次调用。
     ///
@@ -241,6 +241,39 @@ impl DataCenter {
             .ok_or_else(|| DataCenterError::NotFoundDevError(dev_id.to_owned()))?
             .clone();
         sender.send(points).await.map_err(Into::into)
+    }
+
+    /// Remove only the downlink owned by the caller, never a replacement registration.
+    pub fn detach_owned_downlink(&self, dev_id: &str, sender: &crate::center::DownlinkSender) {
+        self.downlinks
+            .remove_if(dev_id, |_, current| current.same_channel(sender));
+    }
+
+    /// Nonblocking admission to a device queue. Success does not confirm device execution.
+    pub fn try_dispatch(
+        &self,
+        dev_id: &str,
+        mut points: Vec<DownDataPoint>,
+    ) -> Result<(), DataCenterError> {
+        let sender = self
+            .downlinks
+            .get(dev_id)
+            .ok_or_else(|| DataCenterError::NotFoundDevError(dev_id.to_owned()))?
+            .clone();
+        // Reserve before running interceptors, so a full queue has no interceptor side effects.
+        let permit = sender
+            .try_reserve()
+            .map_err(|e| DataCenterError::SendError(e.to_string()))?;
+        for interceptor in self
+            .dispatch_interceptors
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+        {
+            interceptor.intercept(dev_id, &mut points, self);
+        }
+        permit.send(points);
+        Ok(())
     }
 
     /// 读取单个数据点

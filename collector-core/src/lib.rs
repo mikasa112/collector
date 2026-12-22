@@ -1,10 +1,10 @@
 pub mod center;
+pub mod command;
 pub mod config;
 pub mod core;
 pub mod dev;
 pub mod dispatch;
 pub mod dock;
 pub mod field;
-pub mod runtime;
 pub mod shutdown;
 pub mod utils;

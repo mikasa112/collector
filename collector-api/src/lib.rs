@@ -1,13 +1,14 @@
-use collector_core::{shutdown::ShutdownManager, utils::eg25::Eg25Info};
+use collector_core::shutdown::ShutdownManager;
 use salvo::{Listener, Server, conn::TcpListener};
-use tokio::sync::watch;
 use tracing::info;
 
 use crate::routes::root_router;
 
+pub(crate) mod application;
 pub(crate) mod core;
 pub(crate) mod dao;
 pub(crate) mod handlers;
+pub mod management;
 pub(crate) mod middleware;
 pub(crate) mod models;
 pub(crate) mod routes;
@@ -17,12 +18,16 @@ pub(crate) mod static_files;
 pub struct ApiApp {
     ip: String,
     port: u16,
-    eg25_rx: Option<watch::Receiver<Eg25Info>>,
+    management: std::sync::Arc<management::Management>,
 }
 
 impl ApiApp {
-    pub fn new(ip: String, port: u16, eg25_rx: Option<watch::Receiver<Eg25Info>>) -> Self {
-        Self { ip, port, eg25_rx }
+    pub fn new(ip: String, port: u16, management: std::sync::Arc<management::Management>) -> Self {
+        Self {
+            ip,
+            port,
+            management,
+        }
     }
 
     pub async fn start(self, shutdown: ShutdownManager) {
@@ -33,13 +38,15 @@ impl ApiApp {
         let handle = server.handle();
         // 在后台任务中等待关闭信号
         let shutdown_handle = handle.clone();
-        tokio::spawn(async move {
+        let stop_task = tokio::spawn(async move {
             shutdown.wait_for_shutdown().await;
             info!("API 服务器收到关闭信号，开始优雅关闭...");
             shutdown_handle.stop_graceful(None);
         });
 
-        server.serve(root_router(self.eg25_rx)).await;
+        server.serve(root_router(self.management)).await;
+        stop_task.abort();
+        let _ = stop_task.await;
         info!("API 服务器已关闭");
     }
 }

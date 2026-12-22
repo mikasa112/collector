@@ -29,7 +29,7 @@ function fixture(name, overrides = {}) {
   const api = {
     ApiError: class extends Error {}, listScripts: async () => [], listDevices: async () => [],
     listFieldBindings: async () => ({ data: [] }), getConfig: async () => '{"devices":{}}',
-    listBackups: async () => [], ...overrides,
+    listBackups: async () => [], getConfigState: async () => ({ config_path: 'test.json', active_script_dir: 'scripts', restart_required: false }), ...overrides,
   }
   const filename = path.join(__dirname, `../src/components/${name}.vue`)
   const { descriptor } = parse(fs.readFileSync(filename, 'utf8'))
@@ -47,14 +47,14 @@ const flush = async () => { await new Promise(resolve => setImmediate(resolve)) 
 test('saving a script preserves edits made while the request is pending', async () => {
   const request = deferred()
   let submitted
-  const f = fixture('ScriptEditor', { saveScript: (file, value) => { submitted = [file, value]; return request.promise } })
+  const f = fixture('ScriptEditor', { saveScript: (file, value, expected) => { submitted = [file, value, expected]; return request.promise } })
   try {
     Object.assign(f.state, { selectedPath: 'a.lua', content: 'first', originalContent: 'old' })
     const saving = f.state.saveCurrent()
     f.state.content = 'second'
     request.resolve()
     assert.equal(await saving, true)
-    assert.deepEqual(submitted, ['a.lua', 'first'])
+    assert.deepEqual(submitted, ['a.lua', 'first', 'old'])
     assert.equal(f.state.originalContent, 'first')
     assert.equal(f.state.dirty, true)
   } finally { f.close() }
@@ -114,6 +114,24 @@ test('config tracks drafts across modes and clears dirty state after saving', as
     assert.equal(f.state.dirty, true)
     assert.equal(await f.state.saveConfig(), true)
     assert.equal(f.state.dirty, false)
+  } finally { f.close() }
+})
+
+test('config conflicts retain draft and original compare-and-write baseline', async () => {
+  let expected
+  const f = fixture('SystemPanel', { putConfig: async (_, baseline) => {
+    expected = baseline
+    throw new Error('文件已被修改，请重新加载后合并')
+  } })
+  try {
+    await flush()
+    const baseline = f.state.loadedContent
+    f.state.configObj.project = 'my draft'
+    assert.equal(await f.state.saveConfig(), false)
+    assert.equal(expected, baseline)
+    assert.equal(f.state.loadedContent, baseline)
+    assert.equal(f.state.configObj.project, 'my draft')
+    assert.equal(f.state.dirty, true)
   } finally { f.close() }
 })
 

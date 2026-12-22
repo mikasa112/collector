@@ -9,8 +9,8 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::{
+    application::field_binding::SetFieldBindingParams,
     dao::field_binding::{FieldBindingDao, UpsertFieldBinding},
-    handlers::field_binding::SetFieldBindingParams,
     models::field_binding::PointKind,
     services::{ServiceError, ServiceResult},
 };

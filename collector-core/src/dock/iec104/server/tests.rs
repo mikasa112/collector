@@ -154,8 +154,8 @@ async fn forward_and_commands() {
         require_select: true,
     };
     let shutdown = ShutdownManager::new();
-    // 测试里没有 EMU 运行时，命令处理走 check_emu_gate=false 的路径
-    tokio::spawn(server.start_inner(shutdown.clone(), false));
+    crate::command::commands().disable_control();
+    tokio::spawn(server.start_inner(shutdown.clone()));
 
     let received: Received = Arc::default();
     let mut client = Client::new("127.0.0.1", port).unwrap();
@@ -350,7 +350,8 @@ async fn northbound_gate_rejects_with_negative_confirmation() {
         require_select: false,
     };
     let shutdown = ShutdownManager::new();
-    tokio::spawn(server.start_inner(shutdown.clone(), false));
+    crate::command::commands().disable_control();
+    tokio::spawn(server.start_inner(shutdown.clone()));
 
     let received: Received = Arc::default();
     let mut client = Client::new("127.0.0.1", port).unwrap();

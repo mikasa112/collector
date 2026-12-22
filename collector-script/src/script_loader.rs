@@ -90,6 +90,8 @@ fn parse_mod_meta(path: &Path, source: &str) -> Result<ScriptMeta, LoadError> {
     let lua = Lua::new_with(StdLib::NONE, LuaOptions::default())
         .map_err(|e| LoadError::Lua(e.to_string()))?;
 
+    let budget = crate::budget::limit_loader(&lua).map_err(|e| LoadError::Lua(e.to_string()))?;
+
     // 把全局环境的 __index 设为返回空函数的代理，
     // 让 task.spawn(fn) / event.on(...) 等调用变成无操作。
     // __call 返回空表而非 _proxy 本身，避免脚本对返回值做 ipairs/pairs
@@ -108,6 +110,9 @@ fn parse_mod_meta(path: &Path, source: &str) -> Result<ScriptMeta, LoadError> {
     .map_err(|e| LoadError::Lua(e.to_string()))?;
 
     if let Err(e) = lua.load(source).exec() {
+        if budget.is_expired() || matches!(e, mlua::Error::MemoryError(_)) {
+            return Err(LoadError::Lua(e.to_string()));
+        }
         // 脚本顶层可能出现 `local m = require("xxx"); m.start(...)` 这类调用链，
         // 代理表在 __call 处返回的是普通空表（而非代理本身，见上方说明），
         // 因此链式调用会在沙箱里报错。只要 MOD 已在报错前赋值成功，
@@ -154,4 +159,19 @@ fn parse_mod_meta(path: &Path, source: &str) -> Result<ScriptMeta, LoadError> {
         source: source.to_owned(),
         depends,
     })
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+    #[test]
+    fn metadata_loop_is_interrupted_even_after_mod_is_assigned() {
+        let started = std::time::Instant::now();
+        let result = parse_mod_meta(
+            Path::new("loop.lua"),
+            "MOD = {name='loop'}; while true do end",
+        );
+        assert!(matches!(result, Err(LoadError::Lua(_))));
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    }
 }

@@ -32,7 +32,7 @@ impl GlobalBus {
     }
 
     /// 广播给所有仍在运行的顶层脚本（包括发出者自身）
-    pub fn broadcast(&self, name: &str, value: serde_json::Value) {
+    pub fn broadcast(&self, name: &str, value: serde_json::Value) -> crate::Result<()> {
         let handles: Vec<ModEngineHandle> = self
             .0
             .lock()
@@ -40,8 +40,15 @@ impl GlobalBus {
             .iter()
             .map(|e| e.handle.clone())
             .collect();
+        let mut error = None;
         for h in handles {
-            let _ = h.emit(name.to_owned(), value.clone());
+            if let Err(e) = h.emit(name.to_owned(), value.clone()) {
+                error = Some(e);
+            }
+        }
+        match error {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
     }
 

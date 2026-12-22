@@ -1,7 +1,7 @@
 //! # 下发拦截扩展点
 //!
 //! `DataCenter` 只负责数据的摄入/查询/下发/订阅这些通用数据流转，不应该
-//! 知道“有功功率”“EMU”这类具体业务概念。任何需要在下发前检查或修改
+//! 知道具体设备控制这类具体业务概念。任何需要在下发前检查或修改
 //! 下发点位的业务规则，都应实现 [`DispatchInterceptor`] 并通过
 //! `DataCenter::register_dispatch_interceptor` 注册进来，而不是写进
 //! `DataCenter` 本身。
@@ -10,7 +10,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::core::point::{DataPoint, DownDataPoint, PointId};
 
-/// 供拦截器读取当前数据点值（例如读取 EMU 许可、SOC 等），
+/// 供拦截器读取当前数据点值，
 /// 解耦拦截器对 `DataCenter` 具体类型的依赖，便于独立测试。
 pub trait PointReader {
     fn read(&self, dev_id: &str, point_id: PointId) -> Option<DataPoint>;

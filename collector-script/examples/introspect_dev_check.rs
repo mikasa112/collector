@@ -13,6 +13,7 @@ async fn write(dir: &std::path::Path, name: &str, content: &str) {
 
 #[tokio::main]
 async fn main() {
+    collector_core::command::commands().disable_control();
     tracing_subscriber::fmt().with_env_filter("info").init();
 
     let dir =

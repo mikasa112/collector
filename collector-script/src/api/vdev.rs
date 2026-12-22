@@ -20,16 +20,15 @@ const COMM_STATUS_ID: PointId = 0xFFFF;
 pub struct VDevEntry {
     pub callback: Option<RegistryKey>,
     task: JoinHandle<()>,
+    sender: mpsc::Sender<Vec<DownDataPoint>>,
 }
 
 pub type VDevs = Arc<Mutex<HashMap<String, VDevEntry>>>;
 
-/// 注销设备。仅当本脚本仍持有下行通道（任务未结束）时才 detach，
+/// 注销设备。仅当下行通道仍属于本实例时才 detach，
 /// 避免设备已被 modbus_dev 等内置设备接管后误删对方的通道。
 fn release(dev_id: &str, entry: VDevEntry) {
-    if !entry.task.is_finished() {
-        data_center().detach_downlink(dev_id);
-    }
+    data_center().detach_owned_downlink(dev_id, &entry.sender);
     entry.task.abort();
 }
 
@@ -40,6 +39,17 @@ pub fn shutdown_all(vdevs: &VDevs) {
         .collect();
     for (id, entry) in entries {
         release(&id, entry);
+    }
+}
+
+pub async fn shutdown_all_async(vdevs: &VDevs) {
+    let entries = std::mem::take(&mut *vdevs.lock().unwrap());
+    for (id, entry) in &entries {
+        data_center().detach_owned_downlink(id, &entry.sender);
+        entry.task.abort();
+    }
+    for (_, entry) in entries {
+        let _ = entry.task.await;
     }
 }
 
@@ -169,14 +179,15 @@ impl UserData for VDevHandle {
 pub fn extend_dc_table(
     lua: &Lua,
     dc: &Table,
-    cmd_tx: mpsc::UnboundedSender<EngineCmd>,
+    cmd_tx: mpsc::Sender<EngineCmd>,
     vdevs: VDevs,
 ) -> mlua::Result<()> {
     dc.set(
         "register",
         lua.create_function(move |lua, (dev_id, on_write): (String, Option<Function>)| {
+            let callback = on_write.map(|f| lua.create_registry_value(f)).transpose()?;
             let (tx, mut rx) = mpsc::channel::<Vec<DownDataPoint>>(16);
-            match data_center().attach_downlink(&dev_id, tx) {
+            match data_center().attach_downlink(&dev_id, tx.clone()) {
                 Ok(()) => {}
                 Err(DataCenterError::DevHasRegister(_)) => {
                     return Ok((Value::Nil, Some(format!("设备 {dev_id} 已被占用"))));
@@ -198,7 +209,7 @@ pub fn extend_dc_table(
                             dev_id: dev_id.clone(),
                             points,
                         };
-                        if cmd_tx.send(cmd).is_err() {
+                        if cmd_tx.send(cmd).await.is_err() {
                             return;
                         }
                     }
@@ -206,11 +217,14 @@ pub fn extend_dc_table(
                     tracing::warn!("[mod] 脚本设备 {} 的下行通道已被接管，停止接收下发", dev_id);
                 })
             };
-            let callback = on_write.map(|f| lua.create_registry_value(f)).transpose()?;
-            vdevs
-                .lock()
-                .unwrap()
-                .insert(dev_id.clone(), VDevEntry { callback, task });
+            vdevs.lock().unwrap().insert(
+                dev_id.clone(),
+                VDevEntry {
+                    callback,
+                    task,
+                    sender: tx,
+                },
+            );
 
             let handle = VDevHandle {
                 id: dev_id,

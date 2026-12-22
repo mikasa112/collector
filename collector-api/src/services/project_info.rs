@@ -9,8 +9,8 @@ use sqlx::SqlitePool;
 use tokio::io::AsyncReadExt;
 
 use crate::{
+    application::project_info::UpdateProjectInfoParams,
     dao::project_info::ProjectInfoDao,
-    handlers::project_info::UpdateProjectInfoParams,
     models::project_info::{
         KEY_NAME, KEY_RATED_ENERGY_KWH, KEY_RATED_POWER_KW, KEY_TITLE, KEY_VERSION, ProjectInfoView,
     },

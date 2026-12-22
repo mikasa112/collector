@@ -175,7 +175,7 @@ async function saveEdit(): Promise<boolean> {
   saving.value = true
   try {
     await setPoints([{ dev_id: selectedDev.value, point_id: p.id, value }])
-    message.value = { type: 'ok', text: `已下发 ${p.key} = ${Array.isArray(value) ? `[${value.join(', ')}]` : value}` }
+    message.value = { type: 'ok', text: `命令已接受（等待设备执行） ${p.key} = ${Array.isArray(value) ? `[${value.join(', ')}]` : value}` }
     cancelEdit()
     return true
   } catch (err) {

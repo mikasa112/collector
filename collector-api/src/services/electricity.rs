@@ -3,8 +3,8 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::{
+    application::electricity::{PeriodParams, UpdatePricesParams},
     dao::electricity::ElectricityDao,
-    handlers::electricity::{PeriodParams, UpdatePricesParams},
     models::electricity::{ElectricityPeriod, PeriodType},
     services::{ServiceError, ServiceResult},
 };

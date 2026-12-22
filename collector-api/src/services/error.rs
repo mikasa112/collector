@@ -6,6 +6,8 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 #[allow(dead_code)]
 pub enum ServiceError {
+    #[error("服务不可用: {0}")]
+    Unavailable(String),
     /// DAO 层错误
     #[error("数据访问错误: {0}")]
     Dao(#[from] DaoError),
@@ -13,10 +15,6 @@ pub enum ServiceError {
     /// 数据库连接错误
     #[error("数据库连接错误: {0}")]
     Database(#[from] DatabaseError),
-
-    /// 时序数据库(TDengine)错误
-    #[error("时序数据库错误: {0}")]
-    TaosDb(#[from] collector_core::utils::taos::TaosDbError),
 
     /// 业务逻辑错误
     #[error("{0}")]

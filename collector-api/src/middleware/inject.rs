@@ -1,20 +1,9 @@
-use collector_core::utils::eg25::Eg25Info;
 use salvo::{Depot, FlowCtrl, Handler, Request, Response, async_trait};
-use tokio::sync::watch;
 
 #[derive(Clone)]
-pub struct InjectEg25 {
-    rx: watch::Receiver<Eg25Info>,
-}
-
-impl InjectEg25 {
-    pub fn new(rx: watch::Receiver<Eg25Info>) -> Self {
-        Self { rx }
-    }
-}
-
+pub struct InjectManagement(pub std::sync::Arc<crate::management::Management>);
 #[async_trait]
-impl Handler for InjectEg25 {
+impl Handler for InjectManagement {
     async fn handle(
         &self,
         _req: &mut Request,
@@ -22,6 +11,17 @@ impl Handler for InjectEg25 {
         _res: &mut Response,
         _ctrl: &mut FlowCtrl,
     ) {
-        depot.insert("eg25", self.rx.clone());
+        depot.insert("management", self.0.clone());
     }
+}
+
+pub fn management(
+    depot: &Depot,
+) -> crate::services::ServiceResult<std::sync::Arc<crate::management::Management>> {
+    depot
+        .get::<std::sync::Arc<crate::management::Management>>("management")
+        .cloned()
+        .map_err(|_| {
+            crate::services::ServiceError::Unavailable("management context missing".into())
+        })
 }

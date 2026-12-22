@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 
-members = ["collector-api","collector-cmd", "collector-core", "collector-derive", "collector-dlt645", "collector-engine", "collector-script", "collector-iec60870", "collector-iec61850"]
+members = ["collector-api","collector-cmd", "collector-core", "collector-derive", "collector-dlt645", "collector-script", "collector-iec60870", "collector-iec61850"]
 
 [workspace.dependencies]
 # 序列化
@@ -39,8 +39,6 @@ futures = "0.3"
 ahash = "0.8"
 # 更优的锁
 parking_lot = "0.12.5"
-# TDEngine
-taos = { version = "*", default-features = false, features = ["ws"] }
 # MQTT
 rumqttc = "0.25.1"
 # tokio串口工具
