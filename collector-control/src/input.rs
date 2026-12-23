@@ -125,6 +125,7 @@ impl Sampler {
 
         StationState {
             config_version: cfg.version,
+            rated_p_kw: cfg.units.iter().map(|u| u.p_rated_kw).sum(),
             at: SystemTime::now(),
             units,
             grid,
@@ -132,6 +133,7 @@ impl Sampler {
             auto_permitted: blockers.is_empty(),
             auto_blockers: blockers,
             links,
+            control: Default::default(),
         }
     }
 }
@@ -219,6 +221,8 @@ fn sample_unit(
         soc: None,
         p_max_dis: None,
         p_max_chg: None,
+        p_alloc: None,
+        q_alloc: None,
     };
     if let Err(reason) = device_status(center, &unit.device, stale_after, now) {
         state.health = Health::Offline;

@@ -173,13 +173,15 @@ fn start_control(
     }
     let config =
         collector_control::ControlConfig::load(&program.conf_path).map_err(|e| e.to_string())?;
-    let (_handle, task) = collector_control::start(
+    let (handle, task) = collector_control::start(
         config,
         known_devices,
         collector_core::center::data_center(),
         shutdown.child_token(),
     )
     .map_err(|e| e.to_string())?;
+    // 控制层就绪后才开放 `emu` 写入；未启用控制时保持 disable_control（不做领域准入）。
+    collector_core::command::commands().install(handle.admission());
     shutdown.spawn("control", task);
     Ok(())
 }

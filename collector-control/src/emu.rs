@@ -1,11 +1,13 @@
 //! `emu` 虚拟设备的点表与状态发布。
 //!
-//! P1 只读：不注册下行通道，外部写入会被命令入口以“无下行通道”拒绝，而不是被静默接受。
-//! 暂不可用的量以 `Invalid` 质量发布（值为 0），读取方应先看对应的状态点或质量。
+//! 写入点（4xxx/5xxx）不在这里发布：写入点是命令，不是状态。它们的当前值发布在读回点
+//! （写点号 + 2000）。暂不可用的量以 `Invalid` 质量发布（值为 0），读取方应先看对应的状态点或质量。
 //!
 //! 点位编号与分组见 `docs/emu-points.md`，本文件只实现其中“已实现”的点：
 //! - 1013/1014 站有功/无功，1201/1202 可充/可放，1301 SOC
-//! - 1601–1606 并网点电表，2101–2109 单元计数与接入检查
+//! - 1601–1606 并网点电表，1701–1704 控制目标与未分配余量
+//! - 2101–2110 单元计数、接入检查与心跳，2201–2211 控制状态，2301–2305 命令结果
+//! - 6001–6106 遥调读回，7101–7104 投退读回
 //! - 单元 N（从 1 起，按配置顺序）占 `3000 + 100*N` 起的点位，偏移见 [`UnitField`]
 //! - 0xFFFF 通讯状态（`0` 控制层运行中，`1` 已停止）
 
@@ -14,7 +16,7 @@ use std::sync::Arc;
 use collector_core::core::point::{DataPoint, PointId, PointMeta, Quality, Val};
 
 use crate::config::ControlConfig;
-use crate::model::{StationState, UnitState};
+use crate::model::{ControlState, StationState, UnitState};
 
 /// 单元点位在其编号块内的偏移。
 #[derive(Debug, Clone, Copy)]
@@ -30,6 +32,8 @@ pub enum UnitField {
     /// 1 运行中，0 未运行；未配置运行状态点时为不可用
     Running = 7,
     LinkMeanMs = 8,
+    PAlloc = 15,
+    QAlloc = 16,
 }
 
 pub const UNIT_BLOCK_BASE: PointId = 3000;
@@ -229,6 +233,11 @@ impl EmuTable {
             |s| Some(Val::U32(s.auto_blockers.len() as u32)),
         );
 
+        t.add(2110, "heartbeat", "心跳", None, &zero_u, |s| {
+            Some(Val::U32(s.control.heartbeat))
+        });
+        t.add_control();
+
         for (i, unit) in config.units.iter().enumerate() {
             let (id, device) = (unit.id.clone(), unit.device.clone());
             let name = |what: &str| format!("{id} {what}");
@@ -312,6 +321,22 @@ impl EmuTable {
                 &zero_b,
                 |u| u.running.and_then(flag),
             );
+            unit_slot(
+                UnitField::PAlloc,
+                "p_alloc",
+                name("有功分配值"),
+                Some("kW"),
+                &zero_f,
+                |u| u.p_alloc.map(Val::F64),
+            );
+            unit_slot(
+                UnitField::QAlloc,
+                "q_alloc",
+                name("无功分配值"),
+                Some("kvar"),
+                &zero_f,
+                |u| u.q_alloc.map(Val::F64),
+            );
             t.add(
                 unit_point_id(i, UnitField::LinkMeanMs),
                 &key("link_mean_ms"),
@@ -322,6 +347,287 @@ impl EmuTable {
             );
         }
         t
+    }
+
+    /// 控制状态、命令结果、目标与读回点。
+    fn add_control(&mut self) {
+        let zero_f = Val::F64(0.0);
+        let zero_u = Val::U32(0);
+        let zero_b = Val::U8(0);
+        let b = |v: u8| Some(Val::U8(v));
+        let fl = |v: bool| Some(Val::U8(v as u8));
+        let num = |v: f64| Some(Val::F64(v));
+
+        // 1701–1704 目标与未分配余量
+        self.add(
+            1701,
+            "target.p",
+            "站有功目标",
+            Some("kW"),
+            &zero_f,
+            |s| f(s.control.target_p),
+        );
+        self.add(
+            1702,
+            "target.q",
+            "站无功目标",
+            Some("kvar"),
+            &zero_f,
+            |s| f(s.control.target_q),
+        );
+        self.add(
+            1703,
+            "target.p_unallocated",
+            "有功未分配余量",
+            Some("kW"),
+            &zero_f,
+            |s| f(s.control.target_p_unallocated),
+        );
+        self.add(
+            1704,
+            "target.q_unallocated",
+            "无功未分配余量",
+            Some("kvar"),
+            &zero_f,
+            |s| f(s.control.target_q_unallocated),
+        );
+
+        // 2201–2211 控制状态
+        self.add(
+            2201,
+            "protect.latched",
+            "保护锁存",
+            None,
+            &zero_b,
+            move |s| fl(s.control.protect_latched),
+        );
+        self.add(2202, "protect.code", "保护原因", None, &zero_u, |s| {
+            Some(Val::U32(s.control.protect_code))
+        });
+        self.add(2203, "estop.active", "急停中", None, &zero_b, move |s| {
+            fl(s.control.estop_active)
+        });
+        self.add(
+            2204,
+            "run.state",
+            "站运行状态",
+            None,
+            &zero_b,
+            move |s| b(s.control.run_state.code()),
+        );
+        self.add(
+            2205,
+            "grid_switch.state",
+            "并离网切换状态",
+            None,
+            &zero_b,
+            move |s| b(s.control.grid_switch_state.code()),
+        );
+        self.add(
+            2206,
+            "antireflux.active",
+            "防逆流起作用",
+            None,
+            &zero_b,
+            move |s| fl(s.control.antireflux_active),
+        );
+        self.add(
+            2207,
+            "pfr.active",
+            "一次调频起作用",
+            None,
+            &zero_b,
+            move |s| fl(s.control.pfr_active),
+        );
+        self.add(
+            2208,
+            "agc.active",
+            "AGC起作用",
+            None,
+            &zero_b,
+            move |s| fl(s.control.agc_active),
+        );
+        self.add(
+            2209,
+            "avc.active",
+            "AVC起作用",
+            None,
+            &zero_b,
+            move |s| fl(s.control.avc_active),
+        );
+        self.add(
+            2210,
+            "safe_zero.active",
+            "安全清零态",
+            None,
+            &zero_b,
+            move |s| fl(s.control.safe_zero_active),
+        );
+        self.add(
+            2211,
+            "safe_zero.remaining_s",
+            "停机倒计时",
+            Some("s"),
+            &zero_u,
+            |s| Some(Val::U32(s.control.safe_zero_remaining_s)),
+        );
+
+        // 2301–2305 命令结果
+        self.add(
+            2301,
+            "cmd.last_id",
+            "最近命令编号",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.control.cmd_last_id)),
+        );
+        self.add(
+            2302,
+            "cmd.last_point",
+            "最近命令点号",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.control.cmd_last_point)),
+        );
+        self.add(
+            2303,
+            "cmd.last_status",
+            "最近命令状态",
+            None,
+            &zero_b,
+            move |s| b(s.control.cmd_last_status.code()),
+        );
+        self.add(
+            2304,
+            "cmd.last_error",
+            "最近命令错误码",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.control.cmd_last_error)),
+        );
+        self.add(
+            2305,
+            "cmd.dropped",
+            "下发丢弃次数",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.control.cmd_dropped)),
+        );
+
+        // 6001–6106 遥调读回（写点号 + 2000）
+        type G = fn(&ControlState) -> f64;
+        let readbacks: [(PointId, &str, &str, Option<&str>, G); 24] = [
+            (6001, "authority", "远程就地切换", None, |c| {
+                c.authority.code() as f64
+            }),
+            (6002, "run_mode", "PCS运行模式选择", None, |c| {
+                c.run_mode.code() as f64
+            }),
+            (6003, "q_mode", "并网无功调节方式", None, |c| {
+                c.q_mode.code() as f64
+            }),
+            (
+                6004,
+                "pq_priority",
+                "有功/无功优先使能",
+                None,
+                |c| c.pq_priority.code() as f64,
+            ),
+            (6005, "grid.p_set", "并网有功给定", Some("kW"), |c| {
+                c.p_set
+            }),
+            (
+                6006,
+                "grid.q_set",
+                "并网无功给定",
+                Some("kvar"),
+                |c| c.q_set,
+            ),
+            (6007, "grid.pf_set", "并网功率因数给定", None, |c| {
+                c.pf_set
+            }),
+            (6020, "standby.enable", "待机使能", None, |c| {
+                c.standby_enable as u8 as f64
+            }),
+            (6021, "soc_balance.ctrl", "SOC均衡控制", None, |c| {
+                c.soc_balance_ctrl as f64
+            }),
+            (
+                6022,
+                "power.deadband",
+                "功率调节死区",
+                Some("kW"),
+                |c| c.power_deadband,
+            ),
+            (
+                6023,
+                "power.period",
+                "功率调节周期",
+                Some("ms"),
+                |c| c.power_period,
+            ),
+            (
+                6024,
+                "power.ramp",
+                "功率调节速率",
+                Some("kW/s"),
+                |c| c.power_ramp,
+            ),
+            (
+                6025,
+                "soc_balance.deadband",
+                "SOC均衡死区",
+                Some("%"),
+                |c| c.soc_balance_deadband,
+            ),
+            (
+                6026,
+                "trickle.chg_soc",
+                "充电涓流阈值",
+                Some("%"),
+                |c| c.trickle_chg_soc,
+            ),
+            (
+                6027,
+                "trickle.dis_soc",
+                "放电涓流阈值",
+                Some("%"),
+                |c| c.trickle_dis_soc,
+            ),
+            (6101, "mode", "控制模式", None, |c| c.mode.code() as f64),
+            (6102, "auto.strategy", "自动策略", None, |c| {
+                c.auto_strategy as f64
+            }),
+            (6103, "demand.limit", "需量上限", Some("kW"), |c| {
+                c.demand_limit
+            }),
+            (6104, "antireflux.limit", "逆流上限", Some("kW"), |c| {
+                c.antireflux_limit
+            }),
+            (6105, "soc.min", "SOC下限", Some("%"), |c| c.soc_min),
+            (6106, "soc.max", "SOC上限", Some("%"), |c| c.soc_max),
+            (7101, "antireflux.enable", "防逆流投退", None, |c| {
+                c.antireflux_enable as u8 as f64
+            }),
+            (7102, "pfr.enable", "一次调频投退", None, |c| {
+                c.pfr_enable as u8 as f64
+            }),
+            (7103, "agc.enable", "AGC投退", None, |c| {
+                c.agc_enable as u8 as f64
+            }),
+        ];
+        for (id, key, name, unit, get) in readbacks {
+            let key = format!("rb.{key}");
+            self.add(id, &key, name, unit, &zero_f, move |s| num(get(&s.control)));
+        }
+        self.add(
+            7104,
+            "rb.avc.enable",
+            "AVC投退",
+            None,
+            &zero_f,
+            move |s| num(s.control.avc_enable as u8 as f64),
+        );
     }
 
     fn add(

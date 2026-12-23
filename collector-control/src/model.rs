@@ -41,6 +41,10 @@ pub struct UnitState {
     pub soc: Option<f64>,
     pub p_max_dis: Option<f64>,
     pub p_max_chg: Option<f64>,
+    /// 本周期分配给该单元的有功设定（kW），不可控/离线时为 0。
+    pub p_alloc: Option<f64>,
+    /// 本周期分配给该单元的无功设定（kvar）。
+    pub q_alloc: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +91,8 @@ pub struct Totals {
 #[derive(Debug, Clone)]
 pub struct StationState {
     pub config_version: u32,
+    /// 全部单元额定有功之和（kW），用于给定的取值范围检查。
+    pub rated_p_kw: f64,
     pub at: SystemTime,
     pub units: Vec<UnitState>,
     pub grid: Option<GridState>,
@@ -96,10 +102,364 @@ pub struct StationState {
     /// 不允许自动的原因，空表示无阻碍。
     pub auto_blockers: Vec<String>,
     pub links: Vec<LinkStat>,
+    /// 控制状态：设定值、保护、执行器、安全清零等（P2 起由控制运行时填充）。
+    pub control: ControlState,
 }
 
 impl StationState {
     pub fn link(&self, device: &str) -> Option<&LinkStat> {
         self.links.iter().find(|l| l.device == device)
+    }
+}
+
+/// 把写入值解析为整数枚举码：必须是 `0..=max` 的整数。
+pub fn enum_code(v: f64, max: u8) -> Option<u8> {
+    (v.is_finite() && v.fract() == 0.0 && (0.0..=f64::from(max)).contains(&v)).then_some(v as u8)
+}
+
+/// 控制权：0 就地、1 远程。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Authority {
+    #[default]
+    Local,
+    Remote,
+}
+
+impl Authority {
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Local => 0,
+            Self::Remote => 1,
+        }
+    }
+
+    pub fn from_f64(v: f64) -> Option<Self> {
+        Some(match enum_code(v, 1)? {
+            0 => Self::Local,
+            _ => Self::Remote,
+        })
+    }
+}
+
+/// 控制模式：0 手动、1 自动（自动策略在 P5 实现，当前自动模式下目标为 0）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ControlMode {
+    #[default]
+    Manual,
+    Auto,
+}
+
+impl ControlMode {
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Manual => 0,
+            Self::Auto => 1,
+        }
+    }
+
+    pub fn from_f64(v: f64) -> Option<Self> {
+        Some(match enum_code(v, 1)? {
+            0 => Self::Manual,
+            _ => Self::Auto,
+        })
+    }
+}
+
+/// PCS 运行模式选择（4002）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RunMode {
+    #[default]
+    None = 0,
+    ConstantCurrent = 1,
+    ConstantVoltage = 2,
+    ConstantPower = 3,
+    DcConstantVoltage = 4,
+    Vsg = 5,
+}
+
+impl RunMode {
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_f64(v: f64) -> Option<Self> {
+        Some(match enum_code(v, 5)? {
+            0 => Self::None,
+            1 => Self::ConstantCurrent,
+            2 => Self::ConstantVoltage,
+            3 => Self::ConstantPower,
+            4 => Self::DcConstantVoltage,
+            _ => Self::Vsg,
+        })
+    }
+}
+
+/// 并网无功调节方式（4003）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QMode {
+    #[default]
+    ReactivePower,
+    PowerFactor,
+}
+
+impl QMode {
+    pub fn code(self) -> u8 {
+        match self {
+            Self::ReactivePower => 0,
+            Self::PowerFactor => 1,
+        }
+    }
+
+    pub fn from_f64(v: f64) -> Option<Self> {
+        Some(match enum_code(v, 1)? {
+            0 => Self::ReactivePower,
+            _ => Self::PowerFactor,
+        })
+    }
+}
+
+/// 有功/无功优先使能（4004）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PqPriority {
+    #[default]
+    Proportional,
+    ActiveFirst,
+    ReactiveFirst,
+}
+
+impl PqPriority {
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Proportional => 0,
+            Self::ActiveFirst => 1,
+            Self::ReactiveFirst => 2,
+        }
+    }
+
+    pub fn from_f64(v: f64) -> Option<Self> {
+        Some(match enum_code(v, 2)? {
+            0 => Self::Proportional,
+            1 => Self::ActiveFirst,
+            _ => Self::ReactiveFirst,
+        })
+    }
+}
+
+/// 站运行状态（2204）：0 停机、1 启动中、2 运行、3 停机中、4 故障。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RunState {
+    #[default]
+    Stopped,
+    Starting,
+    Running,
+    Stopping,
+    Fault,
+}
+
+impl RunState {
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Stopped => 0,
+            Self::Starting => 1,
+            Self::Running => 2,
+            Self::Stopping => 3,
+            Self::Fault => 4,
+        }
+    }
+}
+
+/// 并离网切换状态（2205）：0 空闲、1 切换中、2 成功、3 失败。P2 不执行切换，恒为空闲。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridSwitchState {
+    #[default]
+    Idle,
+    Switching,
+    Success,
+    Failed,
+}
+
+impl GridSwitchState {
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Idle => 0,
+            Self::Switching => 1,
+            Self::Success => 2,
+            Self::Failed => 3,
+        }
+    }
+}
+
+/// 命令结果状态（2303）：0 无、1 执行中、2 已确认、3 失败、4 部分成功、5 结果未知。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CmdStatus {
+    #[default]
+    None,
+    Executing,
+    Confirmed,
+    Failed,
+    PartialSuccess,
+    Unknown,
+}
+
+impl CmdStatus {
+    pub fn code(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Executing => 1,
+            Self::Confirmed => 2,
+            Self::Failed => 3,
+            Self::PartialSuccess => 4,
+            Self::Unknown => 5,
+        }
+    }
+}
+
+/// 命令/执行的错误码（2304）。
+pub mod cmd_error {
+    pub const NONE: u32 = 0;
+    /// 参数无效（入口已拒绝，正常不会出现在这里）
+    pub const INVALID: u32 = 1;
+    /// 权限拒绝（同上）
+    pub const DENIED: u32 = 2;
+    /// 下发失败：队列满或没有下行通道
+    pub const DISPATCH_FAILED: u32 = 3;
+    /// 回读确认超时
+    pub const CONFIRM_TIMEOUT: u32 = 4;
+    /// 启停等流程执行超时
+    pub const EXEC_TIMEOUT: u32 = 5;
+    /// 功能尚未实现
+    pub const UNSUPPORTED: u32 = 6;
+    /// 当前状态不允许
+    pub const STATE: u32 = 7;
+}
+
+/// 保护原因位（2202）。
+pub mod protect_code {
+    /// 急停锁存
+    pub const ESTOP: u32 = 1 << 0;
+    /// 单元故障锁存
+    pub const UNIT_FAULT: u32 = 1 << 1;
+    /// 并网点数据失效（安全清零）
+    pub const GRID_LOST: u32 = 1 << 2;
+    /// 远程给定超时（安全清零）
+    pub const REMOTE_TIMEOUT: u32 = 1 << 3;
+}
+
+/// 控制运行时对外发布的状态。
+#[derive(Debug, Clone)]
+pub struct ControlState {
+    /// 控制层是否就绪（启动后为 true，停止前置 false）。
+    pub ready: bool,
+    pub authority: Authority,
+    pub mode: ControlMode,
+    pub run_mode: RunMode,
+    pub q_mode: QMode,
+    pub pq_priority: PqPriority,
+    /// 并网有功给定（kW），4005 读回点 6005。
+    pub p_set: f64,
+    /// 并网无功给定（kvar），4006 读回点 6006。
+    pub q_set: f64,
+    /// 并网功率因数给定，4007 读回点 6007。
+    pub pf_set: f64,
+    pub standby_enable: bool,
+    pub soc_balance_ctrl: u32,
+    /// 功率调节死区（kW），4022。
+    pub power_deadband: f64,
+    /// 功率调节周期（ms），4023。
+    pub power_period: f64,
+    /// 功率调节速率（kW/s），4024。站级：全站有功目标每秒最大变化量，P3 起生效。
+    pub power_ramp: f64,
+    /// SOC 均衡死区（%），4025。
+    pub soc_balance_deadband: f64,
+    /// 充电涓流阈值（%），4026。
+    pub trickle_chg_soc: f64,
+    /// 放电涓流阈值（%），4027。
+    pub trickle_dis_soc: f64,
+    pub auto_strategy: u8,
+    pub demand_limit: f64,
+    pub antireflux_limit: f64,
+    pub soc_min: f64,
+    pub soc_max: f64,
+    pub antireflux_enable: bool,
+    pub pfr_enable: bool,
+    pub agc_enable: bool,
+    pub avc_enable: bool,
+    pub protect_latched: bool,
+    pub protect_code: u32,
+    pub estop_active: bool,
+    pub run_state: RunState,
+    pub grid_switch_state: GridSwitchState,
+    /// 以下四个“起作用”状态在 P4 实现，当前恒为 false。
+    pub antireflux_active: bool,
+    pub pfr_active: bool,
+    pub agc_active: bool,
+    pub avc_active: bool,
+    pub safe_zero_active: bool,
+    pub safe_zero_remaining_s: u32,
+    pub cmd_last_id: u32,
+    pub cmd_last_point: u32,
+    pub cmd_last_status: CmdStatus,
+    pub cmd_last_error: u32,
+    pub cmd_dropped: u32,
+    pub target_p: Option<f64>,
+    pub target_q: Option<f64>,
+    pub target_p_unallocated: Option<f64>,
+    pub target_q_unallocated: Option<f64>,
+    /// 心跳：每个发布周期加 1，溢出回绕（2110）。
+    pub heartbeat: u32,
+}
+
+impl Default for ControlState {
+    fn default() -> Self {
+        Self {
+            ready: false,
+            authority: Authority::Local,
+            mode: ControlMode::Manual,
+            run_mode: RunMode::ConstantPower,
+            q_mode: QMode::ReactivePower,
+            pq_priority: PqPriority::Proportional,
+            p_set: 0.0,
+            q_set: 0.0,
+            pf_set: 1.0,
+            standby_enable: false,
+            soc_balance_ctrl: 0,
+            power_deadband: 0.0,
+            power_period: 1000.0,
+            // 实际初值由 Controller::new 设为全部单元额定功率之和（1 秒内可到满功率）。
+            power_ramp: 0.0,
+            soc_balance_deadband: 5.0,
+            trickle_chg_soc: 98.0,
+            trickle_dis_soc: 5.0,
+            auto_strategy: 0,
+            demand_limit: 0.0,
+            antireflux_limit: 0.0,
+            soc_min: 10.0,
+            soc_max: 90.0,
+            antireflux_enable: false,
+            pfr_enable: false,
+            agc_enable: false,
+            avc_enable: false,
+            protect_latched: false,
+            protect_code: 0,
+            estop_active: false,
+            run_state: RunState::Stopped,
+            grid_switch_state: GridSwitchState::Idle,
+            antireflux_active: false,
+            pfr_active: false,
+            agc_active: false,
+            avc_active: false,
+            safe_zero_active: false,
+            safe_zero_remaining_s: 0,
+            cmd_last_id: 0,
+            cmd_last_point: 0,
+            cmd_last_status: CmdStatus::None,
+            cmd_last_error: cmd_error::NONE,
+            cmd_dropped: 0,
+            target_p: None,
+            target_q: None,
+            target_p_unallocated: None,
+            target_q_unallocated: None,
+            heartbeat: 0,
+        }
     }
 }

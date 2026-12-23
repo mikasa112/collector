@@ -22,9 +22,64 @@ pub struct ControlConfig {
     /// 设备数据超过该时长未被采集即视为过期，可被单元/并网点单独覆盖。
     #[serde(default = "default_stale_after_ms")]
     pub stale_after_ms: u64,
+    /// 下发设定值后的回读确认超时。
+    #[serde(default = "default_confirm_timeout_ms")]
+    pub confirm_timeout_ms: u64,
+    /// 启停等长流程的执行超时。
+    #[serde(default = "default_run_timeout_ms")]
+    pub run_timeout_ms: u64,
+    /// 安全清零持续超过该时间后下发停机（默认 5 分钟）。
+    #[serde(default = "default_safe_zero_timeout_ms")]
+    pub safe_zero_timeout_ms: u64,
+    /// 远程控制权下，给定超过该时间未刷新即视为失效。
+    #[serde(default = "default_remote_setpoint_timeout_ms")]
+    pub remote_setpoint_timeout_ms: u64,
+    /// 优雅退出时的动作。
+    #[serde(default)]
+    pub exit_action: ExitAction,
+    /// 回读确认的容差（kW / kvar）。
+    #[serde(default = "default_confirm_tolerance_kw")]
+    pub confirm_tolerance_kw: f64,
+    /// SOC 下限（%），运行中可由 4105 修改。
+    #[serde(default = "default_soc_min")]
+    pub soc_min: f64,
+    /// SOC 上限（%），运行中可由 4106 修改。
+    #[serde(default = "default_soc_max")]
+    pub soc_max: f64,
     #[serde(default)]
     pub grid: Option<GridConfig>,
     pub units: Vec<UnitConfig>,
+}
+
+fn default_confirm_timeout_ms() -> u64 {
+    3_000
+}
+fn default_run_timeout_ms() -> u64 {
+    10_000
+}
+fn default_safe_zero_timeout_ms() -> u64 {
+    300_000
+}
+fn default_remote_setpoint_timeout_ms() -> u64 {
+    10_000
+}
+fn default_confirm_tolerance_kw() -> f64 {
+    0.5
+}
+fn default_soc_min() -> f64 {
+    10.0
+}
+fn default_soc_max() -> f64 {
+    90.0
+}
+
+/// 优雅退出时的动作：`stop` 清零确认后直接下发停机；`watchdog` 只清零，停机交给 PCS 通讯看门狗。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExitAction {
+    #[default]
+    Stop,
+    Watchdog,
 }
 
 fn default_sample_interval_ms() -> u64 {
@@ -115,6 +170,10 @@ pub struct UnitPoints {
     pub run_state: Option<Binding>,
     pub run_cmd: Option<Binding>,
     pub stop_cmd: Option<Binding>,
+    /// 急停命令点（可选）；缺省时急停用 `stop_cmd`。
+    pub estop_cmd: Option<Binding>,
+    /// 故障复位命令点（可选）。
+    pub reset_cmd: Option<Binding>,
 }
 
 /// 设备点位 key 与内部量的换算：`内部值 = 原始值 × scale × sign`。
@@ -169,8 +228,14 @@ impl From<BindingRepr> for Binding {
 }
 
 impl Binding {
+    /// 设备点值 → 内部值。
     pub fn apply(&self, raw: f64) -> f64 {
         raw * self.scale * f64::from(self.sign)
+    }
+
+    /// 内部值 → 设备点值（[`Self::apply`] 的逆运算）。
+    pub fn invert(&self, internal: f64) -> f64 {
+        internal / (self.scale * f64::from(self.sign))
     }
 }
 
@@ -206,6 +271,28 @@ impl ControlConfig {
         }
         if self.stale_after_ms <= self.sample_interval_ms {
             errors.push("stale_after_ms 必须大于 sample_interval_ms".into());
+        }
+        for (name, value) in [
+            ("confirm_timeout_ms", self.confirm_timeout_ms),
+            ("run_timeout_ms", self.run_timeout_ms),
+            ("safe_zero_timeout_ms", self.safe_zero_timeout_ms),
+            (
+                "remote_setpoint_timeout_ms",
+                self.remote_setpoint_timeout_ms,
+            ),
+        ] {
+            if value == 0 {
+                errors.push(format!("{name} 必须大于 0"));
+            }
+        }
+        if !(self.confirm_tolerance_kw.is_finite() && self.confirm_tolerance_kw > 0.0) {
+            errors.push("confirm_tolerance_kw 必须是正的有限数".into());
+        }
+        if !(0.0..=100.0).contains(&self.soc_min)
+            || !(0.0..=100.0).contains(&self.soc_max)
+            || self.soc_min >= self.soc_max
+        {
+            errors.push("soc_min/soc_max 必须在 0..=100 且 soc_min < soc_max".into());
         }
         if self.units.is_empty() {
             errors.push("units 不能为空".into());
@@ -318,7 +405,12 @@ fn check_unit(errors: &mut Vec<String>, ctx: &str, unit: &UnitConfig) {
             None => {}
         }
     }
-    for (name, binding) in [("soc", &p.soc), ("run_state", &p.run_state)] {
+    for (name, binding) in [
+        ("soc", &p.soc),
+        ("run_state", &p.run_state),
+        ("estop_cmd", &p.estop_cmd),
+        ("reset_cmd", &p.reset_cmd),
+    ] {
         if let Some(b) = binding {
             check_binding(errors, &format!("{ctx}.points.{name}"), b);
         }

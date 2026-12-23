@@ -383,10 +383,11 @@ async fn runtime_publishes_emu_immediately_then_follows_data_and_marks_stop() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(center.subscribe("emu").is_some());
-    assert!(!center.has_downlink("emu"), "P1 只读，不注册下行通道");
+    assert!(center.has_downlink("emu"), "P2 起注册下行通道以接收写入");
 
     token.cancel();
     join.await.unwrap();
+    assert!(!center.has_downlink("emu"), "停止后释放下行通道");
     assert_eq!(
         center.read("emu", COMM_STATUS_ID).unwrap().value,
         Val::U8(1)

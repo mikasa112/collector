@@ -1,0 +1,970 @@
+//! 控制器：保护、目标计算、分配与执行器。
+//!
+//! 纯同步状态机：[`Controller::step`] 读一次站采样结果和待处理的写入，产出对设备的下发
+//! 动作，并把控制状态写回 [`StationState::control`]。不做 I/O，时间由调用方传入，
+//! 因此可以不依赖 tokio 做确定性测试。
+//!
+//! 本阶段（P2）的范围：
+//! - 手动模式、恒功率；有功/无功给定按单元可用容量比例分配（P3 做 SOC 均衡与爬坡细化）
+//! - 保护：急停锁存、单元故障锁存、SOC 上下限、可用容量钳位、上游失联安全清零
+//! - 执行器：去重下发、回读确认/超时、周期性重写（作为 PCS 通讯看门狗的存活信号）
+//! - 启停流程
+
+use std::time::{Duration, Instant};
+
+use collector_core::core::point::{DownDataPoint, Val};
+
+use crate::command::{Write, WritePoint};
+use crate::config::{Binding, ControlConfig, UnitConfig};
+use crate::model::{
+    Authority, CmdStatus, ControlMode, ControlState, Health, PqPriority, QMode, RunMode, RunState,
+    StationState, cmd_error, protect_code,
+};
+
+/// 一次下发：目标设备与点位。
+#[derive(Debug, Clone)]
+pub struct Dispatch {
+    pub device: String,
+    pub points: Vec<DownDataPoint>,
+}
+
+/// 下发结果，由运行时回报给控制器。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DispatchResult {
+    Queued,
+    Failed,
+}
+
+/// 写入在未确认前的状态。
+#[derive(Debug, Clone)]
+struct Pending {
+    value: f64,
+    sent_at: Instant,
+}
+
+/// 单个单元的执行器状态。
+#[derive(Debug, Clone, Default)]
+struct UnitExec {
+    /// 最近一次下发的有功设定（内部值，kW），None 表示尚未下发。
+    p_sent: Option<f64>,
+    q_sent: Option<f64>,
+    p_pending: Option<Pending>,
+    q_pending: Option<Pending>,
+    last_write: Option<Instant>,
+    /// 最近一次下发启停/急停/复位命令的时间，用于限制脉冲命令的重发频率。
+    cmd_sent_at: Option<Instant>,
+    /// 设备故障锁存：故障出现即锁存，故障复归后才清除。
+    fault_latched: bool,
+    /// 当前功率命令下，该单元是否有设定值回读确认超时。
+    confirm_failed: bool,
+}
+
+/// 启停流程。
+#[derive(Debug, Clone)]
+enum RunFlow {
+    Idle,
+    Starting { deadline: Instant },
+    Stopping { deadline: Instant },
+}
+
+pub struct Controller {
+    config: std::sync::Arc<ControlConfig>,
+    state: ControlState,
+    units: Vec<UnitExec>,
+    run_flow: RunFlow,
+    /// 远程给定最近刷新时间（远程控制权下 4005/4006/4007 的写入时间）。
+    remote_refreshed: Option<Instant>,
+    /// 进入安全清零的时间。
+    safe_zero_since: Option<Instant>,
+    /// 安全清零超时后是否已下发过停机。
+    safe_zero_stopped: bool,
+    /// 当前命令结果对应的超时期限。
+    cmd_deadline: Option<Instant>,
+    /// 周期性重写间隔：作为 PCS 通讯看门狗的存活信号，确认超时的一半。
+    refresh: Duration,
+    /// 两次下发之间的最小间隔（功率调节周期）。
+    last_alloc: Option<Instant>,
+    /// 上一周期可分配单元集合；集合变化（故障退出、恢复、上线）时立即重新分配。
+    last_ids: Vec<usize>,
+    /// 故障复归后待向故障单元下发的复位命令。
+    reset_pending: bool,
+    /// 最近一次启停命令的意图：没有运行状态反馈的单元据此判断是否运行。
+    /// `None` 表示 EMU 启动后尚未下发过启停命令。
+    commanded_run: Option<bool>,
+}
+
+impl Controller {
+    pub fn new(config: std::sync::Arc<ControlConfig>) -> Self {
+        let state = ControlState {
+            soc_min: config.soc_min,
+            soc_max: config.soc_max,
+            power_ramp: config.units.iter().map(|u| u.p_rated_kw).sum(),
+            ..ControlState::default()
+        };
+        let units = vec![UnitExec::default(); config.units.len()];
+        let refresh = Duration::from_millis((config.confirm_timeout_ms / 2).max(1));
+        Self {
+            config,
+            state,
+            units,
+            run_flow: RunFlow::Idle,
+            remote_refreshed: None,
+            safe_zero_since: None,
+            safe_zero_stopped: false,
+            cmd_deadline: None,
+            refresh,
+            last_alloc: None,
+            last_ids: Vec::new(),
+            reset_pending: false,
+            commanded_run: None,
+        }
+    }
+
+    pub fn state(&self) -> &ControlState {
+        &self.state
+    }
+
+    pub fn set_ready(&mut self, ready: bool) {
+        self.state.ready = ready;
+    }
+
+    /// 处理一次写入。调用前已经过准入检查；这里只再做与执行相关的状态检查。
+    pub fn apply_write(&mut self, cmd_id: u32, write: Write, now: Instant) {
+        let c = &mut self.state;
+        c.cmd_last_id = cmd_id;
+        c.cmd_last_point = write.point.id();
+        c.cmd_last_error = cmd_error::NONE;
+        c.cmd_last_status = CmdStatus::Confirmed;
+        self.cmd_deadline = None;
+        let v = write.value;
+        match write.point {
+            WritePoint::Authority => {
+                let next = Authority::from_f64(v).unwrap_or(c.authority);
+                if next != c.authority {
+                    // 切换控制权：上一个持权方的给定清零，由新持权方重新下发。
+                    c.p_set = 0.0;
+                    c.q_set = 0.0;
+                    c.pf_set = 1.0;
+                }
+                c.authority = next;
+                self.remote_refreshed = None;
+            }
+            WritePoint::Mode => c.mode = ControlMode::from_f64(v).unwrap_or(c.mode),
+            WritePoint::RunMode => c.run_mode = RunMode::from_f64(v).unwrap_or(c.run_mode),
+            WritePoint::QMode => c.q_mode = QMode::from_f64(v).unwrap_or(c.q_mode),
+            WritePoint::PqPriority => {
+                c.pq_priority = PqPriority::from_f64(v).unwrap_or(c.pq_priority)
+            }
+            WritePoint::PSet => {
+                c.p_set = v;
+                self.mark_remote(now);
+                self.expect_power(now);
+            }
+            WritePoint::QSet => {
+                c.q_set = v;
+                self.mark_remote(now);
+                self.expect_power(now);
+            }
+            WritePoint::PfSet => {
+                c.pf_set = v;
+                self.mark_remote(now);
+                self.expect_power(now);
+            }
+            WritePoint::StandbyEnable => c.standby_enable = v != 0.0,
+            WritePoint::SocBalanceCtrl => c.soc_balance_ctrl = v as u32,
+            WritePoint::PowerDeadband => c.power_deadband = v,
+            WritePoint::PowerPeriod => c.power_period = v,
+            WritePoint::PowerRamp => c.power_ramp = v,
+            WritePoint::SocBalanceDeadband => c.soc_balance_deadband = v,
+            WritePoint::TrickleChgSoc => c.trickle_chg_soc = v,
+            WritePoint::TrickleDisSoc => c.trickle_dis_soc = v,
+            WritePoint::AutoStrategy => c.auto_strategy = v as u8,
+            WritePoint::DemandLimit => c.demand_limit = v,
+            WritePoint::AntirefluxLimit => c.antireflux_limit = v,
+            WritePoint::SocMin => c.soc_min = v,
+            WritePoint::SocMax => c.soc_max = v,
+            WritePoint::AntirefluxEnable => c.antireflux_enable = v != 0.0,
+            WritePoint::PfrEnable => c.pfr_enable = v != 0.0,
+            WritePoint::AgcEnable => c.agc_enable = v != 0.0,
+            WritePoint::AvcEnable => c.avc_enable = v != 0.0,
+            WritePoint::EStop => {
+                for u in &mut self.units {
+                    u.cmd_sent_at = None;
+                }
+                self.commanded_run = Some(false);
+                let c = &mut self.state;
+                c.estop_active = true;
+                c.protect_latched = true;
+                c.protect_code |= protect_code::ESTOP;
+                c.run_state = RunState::Stopping;
+                self.run_flow = RunFlow::Stopping {
+                    deadline: now + Duration::from_millis(self.config.run_timeout_ms),
+                };
+                self.state.cmd_last_status = CmdStatus::Executing;
+                self.cmd_deadline = Some(now + Duration::from_millis(self.config.run_timeout_ms));
+            }
+            WritePoint::FaultReset => {
+                c.estop_active = false;
+                c.protect_latched = false;
+                c.protect_code &= !(protect_code::ESTOP | protect_code::UNIT_FAULT);
+                for u in &mut self.units {
+                    u.fault_latched = false;
+                    u.cmd_sent_at = None;
+                }
+                self.reset_pending = true;
+                if c.run_state == RunState::Fault {
+                    c.run_state = RunState::Stopped;
+                }
+            }
+            WritePoint::RunCmd => {
+                for u in &mut self.units {
+                    u.cmd_sent_at = None;
+                }
+                let deadline = now + Duration::from_millis(self.config.run_timeout_ms);
+                self.commanded_run = Some(v == 1.0);
+                let c = &mut self.state;
+                if v == 1.0 {
+                    c.run_state = RunState::Starting;
+                    self.run_flow = RunFlow::Starting { deadline };
+                } else {
+                    c.run_state = RunState::Stopping;
+                    self.run_flow = RunFlow::Stopping { deadline };
+                }
+                self.state.cmd_last_status = CmdStatus::Executing;
+                self.cmd_deadline = Some(deadline);
+            }
+            // 入口已拒绝的点：不应到达这里，保险起见标记为不支持。
+            _ => {
+                c.cmd_last_status = CmdStatus::Failed;
+                c.cmd_last_error = cmd_error::UNSUPPORTED;
+            }
+        }
+    }
+
+    fn mark_remote(&mut self, now: Instant) {
+        if self.state.authority == Authority::Remote {
+            self.remote_refreshed = Some(now);
+        }
+    }
+
+    /// 功率类给定：执行中，等待单元回读确认。
+    fn expect_power(&mut self, now: Instant) {
+        self.state.cmd_last_status = CmdStatus::Executing;
+        self.cmd_deadline = Some(now + Duration::from_millis(self.config.confirm_timeout_ms));
+        // 新给定立即生效，不等功率调节周期。
+        self.last_alloc = None;
+        for u in &mut self.units {
+            u.confirm_failed = false;
+        }
+    }
+
+    /// 执行前检查未通过的写入：记录为失败，不改变任何状态。
+    pub fn reject(&mut self, cmd_id: u32, point: WritePoint, _now: Instant) {
+        let c = &mut self.state;
+        c.cmd_last_id = cmd_id;
+        c.cmd_last_point = point.id();
+        c.cmd_last_status = CmdStatus::Failed;
+        c.cmd_last_error = cmd_error::STATE;
+    }
+
+    pub fn bump_heartbeat(&mut self) -> u32 {
+        self.state.heartbeat = self.state.heartbeat.wrapping_add(1);
+        self.state.heartbeat
+    }
+
+    /// 运行时回报某个单元的下发结果。
+    pub fn on_dispatch(&mut self, unit: usize, result: DispatchResult) {
+        if result == DispatchResult::Failed {
+            self.state.cmd_dropped = self.state.cmd_dropped.saturating_add(1);
+            if let Some(u) = self.units.get_mut(unit) {
+                // 让下个周期重新下发。
+                u.p_sent = None;
+                u.q_sent = None;
+                u.p_pending = None;
+                u.q_pending = None;
+            }
+            if self.state.cmd_last_status == CmdStatus::Executing {
+                self.state.cmd_last_status = CmdStatus::Failed;
+                self.state.cmd_last_error = cmd_error::DISPATCH_FAILED;
+                self.cmd_deadline = None;
+            }
+        }
+    }
+
+    /// 推进一次控制周期：更新状态并返回需要下发的动作。
+    pub fn step(&mut self, station: &mut StationState, now: Instant) -> Vec<(usize, Dispatch)> {
+        self.update_unit_faults(station);
+        self.update_safe_zero(station, now);
+        let mut out = Vec::new();
+        self.step_run_flow(station, now, &mut out);
+        self.allocate_and_execute(station, now, &mut out);
+        self.update_cmd_status(now);
+        station.control = self.state.clone();
+        out
+    }
+
+    fn update_unit_faults(&mut self, station: &StationState) {
+        let mut any = false;
+        for (exec, u) in self.units.iter_mut().zip(&station.units) {
+            if u.health == Health::Faulted {
+                exec.fault_latched = true;
+            }
+            any |= exec.fault_latched;
+        }
+        if any {
+            self.state.protect_code |= protect_code::UNIT_FAULT;
+        } else {
+            self.state.protect_code &= !protect_code::UNIT_FAULT;
+        }
+        // 单台故障由其余单元接管，不锁住全站；只有急停或全部单元故障才算站级保护锁存。
+        self.state.protect_latched =
+            self.state.estop_active || self.units.iter().all(|u| u.fault_latched);
+    }
+
+    /// 上游失联：并网点数据失效（配置了并网点时），或远程给定超时。
+    fn update_safe_zero(&mut self, station: &StationState, now: Instant) {
+        let c = &mut self.state;
+        let grid_lost = station.grid.as_ref().is_some_and(|g| !g.fresh);
+        let remote_timeout = c.authority == Authority::Remote
+            && c.mode == ControlMode::Manual
+            && (c.agc_enable || c.avc_enable)
+            && self.remote_refreshed.is_some_and(|t| {
+                now.saturating_duration_since(t)
+                    > Duration::from_millis(self.config.remote_setpoint_timeout_ms)
+            });
+        if remote_timeout {
+            // 远程给定失效：有功、无功回退为 0（功率因数回退为 1.0）。
+            c.p_set = 0.0;
+            c.q_set = 0.0;
+            c.pf_set = 1.0;
+        }
+        set_bit(&mut c.protect_code, protect_code::GRID_LOST, grid_lost);
+        set_bit(
+            &mut c.protect_code,
+            protect_code::REMOTE_TIMEOUT,
+            remote_timeout,
+        );
+        let active = grid_lost || remote_timeout;
+        match (active, self.safe_zero_since) {
+            (true, None) => {
+                self.safe_zero_since = Some(now);
+                tracing::warn!(grid_lost, remote_timeout, "进入安全清零态");
+            }
+            (false, Some(_)) => {
+                self.safe_zero_since = None;
+                self.safe_zero_stopped = false;
+                tracing::info!("退出安全清零态");
+            }
+            _ => {}
+        }
+        c.safe_zero_active = active;
+        c.safe_zero_remaining_s = match self.safe_zero_since {
+            Some(since) => {
+                let limit = Duration::from_millis(self.config.safe_zero_timeout_ms);
+                limit
+                    .saturating_sub(now.saturating_duration_since(since))
+                    .as_secs() as u32
+            }
+            None => 0,
+        };
+    }
+
+    fn step_run_flow(
+        &mut self,
+        station: &StationState,
+        now: Instant,
+        out: &mut Vec<(usize, Dispatch)>,
+    ) {
+        // 安全清零超时：停机一次。
+        if let Some(since) = self.safe_zero_since
+            && !self.safe_zero_stopped
+            && now.saturating_duration_since(since)
+                >= Duration::from_millis(self.config.safe_zero_timeout_ms)
+        {
+            self.safe_zero_stopped = true;
+            tracing::warn!("安全清零超时，下发停机");
+            // 停机后不自动恢复运行，需要重新下发启动命令。
+            self.commanded_run = Some(false);
+            for u in &mut self.units {
+                u.cmd_sent_at = None;
+            }
+            self.state.run_state = RunState::Stopping;
+            self.run_flow = RunFlow::Stopping {
+                deadline: now + Duration::from_millis(self.config.run_timeout_ms),
+            };
+        }
+        if self.reset_pending {
+            self.reset_pending = false;
+            self.send_cmd(station, Cmd::Reset, now, out);
+        }
+        match self.run_flow.clone() {
+            RunFlow::Idle => {
+                self.state.run_state = if self.state.estop_active {
+                    RunState::Stopped
+                } else if self.state.protect_latched {
+                    RunState::Fault
+                } else {
+                    derived_run_state(station, self.commanded_run)
+                };
+            }
+            RunFlow::Starting { deadline } => {
+                self.send_cmd(station, Cmd::Start, now, out);
+                let (confirmable, done) = run_feedback(&self.config.units, station, true);
+                if confirmable == 0 {
+                    // 没有任何单元能回报运行状态：命令已下发，结果未知。
+                    self.finish_run(RunState::Running, CmdStatus::Unknown);
+                } else if done == confirmable {
+                    self.finish_run(RunState::Running, CmdStatus::Confirmed);
+                } else if now >= deadline {
+                    let (rs, st) = if done > 0 {
+                        (RunState::Running, CmdStatus::PartialSuccess)
+                    } else {
+                        (RunState::Stopped, CmdStatus::Failed)
+                    };
+                    self.finish_run(rs, st);
+                    self.set_error(cmd_error::EXEC_TIMEOUT);
+                }
+            }
+            RunFlow::Stopping { deadline } => {
+                let cmd = if self.state.estop_active {
+                    Cmd::EStop
+                } else {
+                    Cmd::Stop
+                };
+                self.send_cmd(station, cmd, now, out);
+                let (confirmable, done) = run_feedback(&self.config.units, station, false);
+                if confirmable == 0 {
+                    self.finish_run(RunState::Stopped, CmdStatus::Unknown);
+                } else if done == confirmable {
+                    self.finish_run(RunState::Stopped, CmdStatus::Confirmed);
+                } else if now >= deadline {
+                    let st = if done > 0 {
+                        CmdStatus::PartialSuccess
+                    } else {
+                        CmdStatus::Failed
+                    };
+                    self.finish_run(RunState::Stopped, st);
+                    self.set_error(cmd_error::EXEC_TIMEOUT);
+                }
+            }
+        }
+    }
+
+    fn set_error(&mut self, code: u32) {
+        let is_run_cmd = matches!(
+            WritePoint::from_id(self.state.cmd_last_point),
+            Some(WritePoint::RunCmd | WritePoint::EStop)
+        );
+        if is_run_cmd {
+            self.state.cmd_last_error = code;
+        }
+    }
+
+    fn finish_run(&mut self, run_state: RunState, status: CmdStatus) {
+        self.run_flow = RunFlow::Idle;
+        self.state.run_state = run_state;
+        let is_run_cmd = matches!(
+            WritePoint::from_id(self.state.cmd_last_point),
+            Some(WritePoint::RunCmd | WritePoint::EStop)
+        );
+        if is_run_cmd && self.state.cmd_last_status == CmdStatus::Executing {
+            self.state.cmd_last_status = status;
+            self.cmd_deadline = None;
+        }
+    }
+
+    /// 下发启停/急停/复位脉冲。每个单元在流程期间最多每个重写间隔发一次，
+    /// 已到达目标状态的单元不再发。
+    fn send_cmd(
+        &mut self,
+        station: &StationState,
+        cmd: Cmd,
+        now: Instant,
+        out: &mut Vec<(usize, Dispatch)>,
+    ) {
+        for (i, (cfg, u)) in self.config.units.iter().zip(&station.units).enumerate() {
+            if !matches!(u.health, Health::Online | Health::Faulted) {
+                continue;
+            }
+            let pts = &cfg.points;
+            let (binding, reached) = match cmd {
+                Cmd::Start => (pts.run_cmd.as_ref(), u.running == Some(true)),
+                Cmd::Stop => (pts.stop_cmd.as_ref(), u.running == Some(false)),
+                Cmd::EStop => (
+                    pts.estop_cmd.as_ref().or(pts.stop_cmd.as_ref()),
+                    u.running == Some(false),
+                ),
+                Cmd::Reset => (pts.reset_cmd.as_ref(), u.health != Health::Faulted),
+            };
+            let Some(binding) = binding else { continue };
+            if reached {
+                continue;
+            }
+            // 启动不发给故障单元。
+            if cmd == Cmd::Start && (u.health == Health::Faulted || self.units[i].fault_latched) {
+                continue;
+            }
+            let exec = &mut self.units[i];
+            if exec
+                .cmd_sent_at
+                .is_some_and(|t| now.saturating_duration_since(t) < self.refresh)
+            {
+                continue;
+            }
+            exec.cmd_sent_at = Some(now);
+            out.push((
+                i,
+                Dispatch {
+                    device: cfg.device.clone(),
+                    points: vec![DownDataPoint::by_key(binding.key.clone(), Val::U8(1))],
+                },
+            ));
+        }
+    }
+
+    /// 可参与功率分配的单元：在线、有有功控制能力、未锁存故障。
+    fn controllable<'a>(
+        &'a self,
+        station: &'a StationState,
+    ) -> impl Iterator<Item = (usize, &'a UnitConfig)> + 'a {
+        self.config
+            .units
+            .iter()
+            .enumerate()
+            .filter(move |(i, cfg)| {
+                let u = &station.units[*i];
+                u.health == Health::Online
+                    && cfg.capabilities.p_ctrl
+                    && !self.units[*i].fault_latched
+                    // 已知停机的单元不分配；没有运行状态点的单元视为可分配。
+                    && u.running != Some(false)
+            })
+    }
+
+    /// 站级有功、无功目标（kW/kvar，放电为正、感性为正）。
+    fn station_target(&self) -> (f64, f64) {
+        let c = &self.state;
+        let zero = c.safe_zero_active
+            || c.protect_latched
+            || c.estop_active
+            || matches!(c.run_state, RunState::Stopping | RunState::Stopped)
+            || self.commanded_run == Some(false)
+            || c.run_mode != RunMode::ConstantPower
+            || c.mode == ControlMode::Auto; // 自动策略在 P5 实现，目前自动模式下目标为 0
+        if zero {
+            return (0.0, 0.0);
+        }
+        let p = c.p_set;
+        let q = match c.q_mode {
+            QMode::ReactivePower => c.q_set,
+            QMode::PowerFactor => pf_to_q(p, c.pf_set),
+        };
+        (p, q)
+    }
+
+    fn allocate_and_execute(
+        &mut self,
+        station: &mut StationState,
+        now: Instant,
+        out: &mut Vec<(usize, Dispatch)>,
+    ) {
+        let (p_target, q_target) = self.station_target();
+        let soc_min = self.state.soc_min;
+        let soc_max = self.state.soc_max;
+
+        // 每个可控单元的有功可用范围 [-chg, +dis]，叠加 SOC 保护。
+        let mut ranges = vec![(0.0f64, 0.0f64); self.config.units.len()];
+        let mut q_caps = vec![0.0f64; self.config.units.len()];
+        let ids: Vec<usize> = self.controllable(station).map(|(i, _)| i).collect();
+        for &i in &ids {
+            let cfg = &self.config.units[i];
+            let u = &station.units[i];
+            let rated = cfg.p_rated_kw;
+            let mut dis = u.p_max_dis.unwrap_or(rated).clamp(0.0, rated);
+            let mut chg = u.p_max_chg.unwrap_or(rated).abs().min(rated);
+            if !cfg.capabilities.discharge {
+                dis = 0.0;
+            }
+            if !cfg.capabilities.charge {
+                chg = 0.0;
+            }
+            if let Some(soc) = u.soc {
+                if soc <= soc_min {
+                    dis = 0.0;
+                }
+                if soc >= soc_max {
+                    chg = 0.0;
+                }
+            }
+            ranges[i] = (-chg, dis);
+            if cfg.capabilities.q_ctrl {
+                q_caps[i] = cfg.s_rated_kva.unwrap_or(rated);
+            }
+        }
+
+        let p_alloc = split(p_target, &ids, &ranges);
+        let (q_alloc, q_left) = {
+            // 视在功率耦合：按有功/无功优先使能计算各单元无功容量。
+            let caps: Vec<(f64, f64)> = (0..self.config.units.len())
+                .map(|i| {
+                    let s = q_caps[i];
+                    if s <= 0.0 {
+                        return (0.0, 0.0);
+                    }
+                    let p = p_alloc.alloc[i];
+                    let cap = match self.state.pq_priority {
+                        PqPriority::ReactiveFirst => s,
+                        _ => (s * s - p * p).max(0.0).sqrt(),
+                    };
+                    (-cap, cap)
+                })
+                .collect();
+            let q_ids: Vec<usize> = ids.iter().copied().filter(|&i| q_caps[i] > 0.0).collect();
+            let a = split(q_target, &q_ids, &caps);
+            (a.alloc, a.unallocated)
+        };
+
+        self.state.target_p = Some(p_alloc.alloc.iter().sum());
+        self.state.target_q = Some(q_alloc.iter().sum());
+        self.state.target_p_unallocated = Some(p_alloc.unallocated);
+        self.state.target_q_unallocated = Some(q_left);
+
+        // 功率调节周期：只约束常规调节。保护、失联清零，以及单元退出/加入引起的
+        // 重新分配都立即执行。
+        let membership_changed = ids != self.last_ids;
+        self.last_ids = ids.clone();
+        let urgent =
+            self.state.safe_zero_active || self.state.protect_latched || membership_changed;
+        let period = Duration::from_secs_f64(self.state.power_period.max(0.0) / 1000.0);
+        let allow_regulate = urgent
+            || self
+                .last_alloc
+                .is_none_or(|t| now.saturating_duration_since(t) >= period);
+
+        let deadband = self.state.power_deadband;
+        let tol = self.config.confirm_tolerance_kw;
+        let confirm = Duration::from_millis(self.config.confirm_timeout_ms);
+        let mut regulated = false;
+
+        for (i, cfg) in self.config.units.iter().enumerate() {
+            let u = &mut station.units[i];
+            let exec = &mut self.units[i];
+            let in_alloc = ids.contains(&i);
+            // 非可控单元（离线、故障锁存）：若链路可用，设定清零。
+            let (p_want, q_want) = if in_alloc {
+                (p_alloc.alloc[i], q_alloc[i])
+            } else {
+                (0.0, 0.0)
+            };
+            u.p_alloc = Some(p_want);
+            u.q_alloc = cfg.capabilities.q_ctrl.then_some(q_want);
+
+            // 回读确认。
+            exec.confirm_failed |= confirm_pending(&mut exec.p_pending, u.p, tol, now, confirm);
+            exec.confirm_failed |= confirm_pending(&mut exec.q_pending, u.q, tol, now, confirm);
+
+            let reachable = matches!(u.health, Health::Online | Health::Faulted);
+            if !reachable {
+                // 离线：不下发；下次恢复时重新下发。
+                exec.p_sent = None;
+                exec.q_sent = None;
+                exec.p_pending = None;
+                exec.q_pending = None;
+                continue;
+            }
+
+            let mut points = Vec::new();
+            let refresh_due = exec
+                .last_write
+                .is_none_or(|t| now.saturating_duration_since(t) >= self.refresh);
+            let mut changed = false;
+            if let Some(b) = cfg.points.p_set.as_ref()
+                && let Some((v, ch)) =
+                    decide(exec.p_sent, p_want, deadband, allow_regulate, refresh_due)
+            {
+                points.push(set_point(b, v));
+                exec.p_sent = Some(v);
+                // 只有值变化才需要回读确认；周期性重写只是存活信号。
+                if ch {
+                    exec.p_pending = Some(Pending {
+                        value: v,
+                        sent_at: now,
+                    });
+                }
+                changed |= ch;
+            }
+            if cfg.capabilities.q_ctrl
+                && let Some(b) = cfg.points.q_set.as_ref()
+                && let Some((v, ch)) =
+                    decide(exec.q_sent, q_want, deadband, allow_regulate, refresh_due)
+            {
+                points.push(set_point(b, v));
+                exec.q_sent = Some(v);
+                if ch {
+                    exec.q_pending = Some(Pending {
+                        value: v,
+                        sent_at: now,
+                    });
+                }
+                changed |= ch;
+            }
+            if !points.is_empty() {
+                exec.last_write = Some(now);
+                regulated |= changed;
+                out.push((
+                    i,
+                    Dispatch {
+                        device: cfg.device.clone(),
+                        points,
+                    },
+                ));
+            }
+        }
+        if regulated && allow_regulate {
+            self.last_alloc = Some(now);
+        }
+    }
+
+    fn update_cmd_status(&mut self, now: Instant) {
+        let c = &mut self.state;
+        if c.cmd_last_status != CmdStatus::Executing {
+            return;
+        }
+        let is_power = matches!(
+            WritePoint::from_id(c.cmd_last_point),
+            Some(WritePoint::PSet | WritePoint::QSet | WritePoint::PfSet)
+        );
+        if !is_power {
+            return;
+        }
+        let pending = self
+            .units
+            .iter()
+            .any(|u| u.p_pending.is_some() || u.q_pending.is_some());
+        let failed = self.units.iter().any(|u| u.confirm_failed);
+        let timed_out = self.cmd_deadline.is_some_and(|d| now >= d);
+        if failed || (pending && timed_out) {
+            c.cmd_last_status = CmdStatus::Unknown;
+            c.cmd_last_error = cmd_error::CONFIRM_TIMEOUT;
+            self.cmd_deadline = None;
+        } else if !pending {
+            // 全部单元都已回读确认。目标没能全部分配出去时为部分成功或失败。
+            let tol = self.config.confirm_tolerance_kw;
+            let left = c.target_p_unallocated.unwrap_or(0.0).abs()
+                + c.target_q_unallocated.unwrap_or(0.0).abs();
+            let placed = c.target_p.unwrap_or(0.0).abs() + c.target_q.unwrap_or(0.0).abs();
+            c.cmd_last_status = if left <= tol {
+                CmdStatus::Confirmed
+            } else if placed > tol {
+                CmdStatus::PartialSuccess
+            } else {
+                CmdStatus::Failed
+            };
+            self.cmd_deadline = None;
+        }
+    }
+
+    /// 优雅退出：所有可达单元设定清零；`stop` 时再下发停机。
+    pub fn shutdown_actions(
+        &mut self,
+        station: &StationState,
+        stop: bool,
+    ) -> Vec<(usize, Dispatch)> {
+        let mut out = Vec::new();
+        for (i, (cfg, u)) in self.config.units.iter().zip(&station.units).enumerate() {
+            if !matches!(u.health, Health::Online | Health::Faulted) {
+                continue;
+            }
+            let mut points = Vec::new();
+            if let Some(b) = &cfg.points.p_set {
+                points.push(set_point(b, 0.0));
+            }
+            if cfg.capabilities.q_ctrl
+                && let Some(b) = &cfg.points.q_set
+            {
+                points.push(set_point(b, 0.0));
+            }
+            if stop && let Some(b) = &cfg.points.stop_cmd {
+                points.push(DownDataPoint::by_key(b.key.clone(), Val::U8(1)));
+            }
+            if !points.is_empty() {
+                out.push((
+                    i,
+                    Dispatch {
+                        device: cfg.device.clone(),
+                        points,
+                    },
+                ));
+            }
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cmd {
+    Start,
+    Stop,
+    EStop,
+    Reset,
+}
+
+/// 由单元运行状态点归纳站运行状态：任一在线单元运行即为运行；全部已知停机为停机。
+fn derived_run_state(station: &StationState, commanded: Option<bool>) -> RunState {
+    let online: Vec<_> = station
+        .units
+        .iter()
+        .filter(|u| u.health == Health::Online)
+        .collect();
+    if online.iter().any(|u| u.running == Some(true)) {
+        RunState::Running
+    } else if online.iter().any(|u| u.running.is_none()) {
+        // 没有反馈的单元：按最近一次启停命令判断；从未下发过时按可调度处理。
+        if commanded == Some(false) {
+            RunState::Stopped
+        } else {
+            RunState::Running
+        }
+    } else {
+        RunState::Stopped
+    }
+}
+
+/// 启停反馈：（能回报运行状态且应响应的单元数，已到达目标的单元数）。
+fn run_feedback(cfgs: &[UnitConfig], station: &StationState, start: bool) -> (usize, usize) {
+    let mut confirmable = 0;
+    let mut done = 0;
+    for (cfg, u) in cfgs.iter().zip(&station.units) {
+        let has_cmd = if start {
+            cfg.points.run_cmd.is_some()
+        } else {
+            cfg.points.stop_cmd.is_some() || cfg.points.estop_cmd.is_some()
+        };
+        if !has_cmd || cfg.points.run_state.is_none() {
+            continue;
+        }
+        if start && u.health != Health::Online {
+            continue;
+        }
+        if !matches!(u.health, Health::Online | Health::Faulted) {
+            continue;
+        }
+        confirmable += 1;
+        if u.running == Some(start) {
+            done += 1;
+        }
+    }
+    (confirmable, done)
+}
+
+fn set_bit(code: &mut u32, bit: u32, on: bool) {
+    if on {
+        *code |= bit;
+    } else {
+        *code &= !bit;
+    }
+}
+
+/// 功率因数 → 无功：`Q = |P| × tan(arccos|PF|)`，符号随 PF（感性为正）。
+pub fn pf_to_q(p: f64, pf: f64) -> f64 {
+    let a = pf.abs().clamp(1e-6, 1.0);
+    let q = p.abs() * (1.0 - a * a).sqrt() / a;
+    if pf < 0.0 { -q } else { q }
+}
+
+fn set_point(b: &Binding, internal: f64) -> DownDataPoint {
+    DownDataPoint::by_key(b.key.clone(), Val::F64(b.invert(internal)))
+}
+
+/// 决定本周期是否下发：
+/// - 尚未下发过 → 下发；
+/// - 与上次下发值相差超过死区且允许调节 → 下发；
+/// - 达到周期性重写时间 → 重写上次的值（保持 PCS 看门狗存活），值不变。
+fn decide(
+    sent: Option<f64>,
+    want: f64,
+    deadband: f64,
+    allow: bool,
+    refresh_due: bool,
+) -> Option<(f64, bool)> {
+    match sent {
+        None => Some((want, true)),
+        Some(prev) => {
+            let diff = (want - prev).abs();
+            // 清零不受死区限制；周期限制由调用方通过 `allow` 控制。
+            let zeroing = want == 0.0 && prev != 0.0;
+            if (allow || zeroing) && (diff > deadband.max(1e-9) || zeroing) {
+                Some((want, true))
+            } else if refresh_due {
+                Some((prev, false))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// 返回 true 表示本次确认超时。
+fn confirm_pending(
+    pending: &mut Option<Pending>,
+    actual: Option<f64>,
+    tol: f64,
+    now: Instant,
+    timeout: Duration,
+) -> bool {
+    let Some(p) = pending else { return false };
+    if actual.is_some_and(|a| (a - p.value).abs() <= tol) {
+        *pending = None;
+        false
+    } else if now.saturating_duration_since(p.sent_at) >= timeout {
+        // 超时不重试功率设定（结果未知），只清除等待状态，由命令状态报告 Unknown。
+        tracing::warn!(target = p.value, actual = ?actual, "设定值回读确认超时");
+        *pending = None;
+        true
+    } else {
+        false
+    }
+}
+
+/// 分配结果：每个单元的设定值与未分配余量。
+pub struct Allocation {
+    pub alloc: Vec<f64>,
+    pub unallocated: f64,
+}
+
+/// 把 `target` 按各单元可用范围比例分配。`ranges[i] = (min, max)`，min ≤ 0 ≤ max。
+///
+/// 放电（target > 0）按各单元 `max` 的比例，充电按 `|min|` 的比例；超出总能力的部分记为
+/// 未分配余量，不静默截断。`ids` 之外的单元分配为 0。
+pub fn split(target: f64, ids: &[usize], ranges: &[(f64, f64)]) -> Allocation {
+    let mut alloc = vec![0.0; ranges.len()];
+    if target == 0.0 || ids.is_empty() {
+        return Allocation {
+            alloc,
+            unallocated: target,
+        };
+    }
+    let cap = |i: usize| {
+        if target > 0.0 {
+            ranges[i].1.max(0.0)
+        } else {
+            (-ranges[i].0).max(0.0)
+        }
+    };
+    let total: f64 = ids.iter().map(|&i| cap(i)).sum();
+    if total <= 0.0 {
+        return Allocation {
+            alloc,
+            unallocated: target,
+        };
+    }
+    let mag = target.abs().min(total);
+    let sign = target.signum();
+    for &i in ids {
+        alloc[i] = sign * mag * cap(i) / total;
+    }
+    Allocation {
+        alloc,
+        unallocated: target - sign * mag,
+    }
+}
