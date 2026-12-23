@@ -95,6 +95,15 @@ pub struct Controller {
     ramped_at: Option<Instant>,
     /// 本周期爬坡后的目标是否发生了变化（包括刚好到达目标的最后一步）。
     ramp_moved: bool,
+    /// 全站额定有功（kW）。
+    rated_kw: f64,
+    /// 远程有功给定最近刷新时间（AGC 起作用判定）。
+    agc_refreshed: Option<Instant>,
+    /// 远程无功给定最近刷新时间（AVC 起作用判定）。
+    avc_refreshed: Option<Instant>,
+    /// 防逆流上限的保持值：（计算时的并网点采集计数，允许的最大站有功）。
+    /// 只在并网点有新采样时重新计算，见 `apply_grid_functions`。
+    antireflux_hold: Option<(u64, f64)>,
     /// 故障复归后待向故障单元下发的复位命令。
     reset_pending: bool,
     /// 最近一次启停命令的意图：没有运行状态反馈的单元据此判断是否运行。
@@ -111,6 +120,7 @@ impl Controller {
             ..ControlState::default()
         };
         let units = vec![UnitExec::default(); config.units.len()];
+        let rated_kw: f64 = config.units.iter().map(|u| u.p_rated_kw).sum();
         let refresh = Duration::from_millis((config.confirm_timeout_ms / 2).max(1));
         Self {
             config,
@@ -127,6 +137,10 @@ impl Controller {
             ramped_p: 0.0,
             ramped_at: None,
             ramp_moved: false,
+            rated_kw,
+            agc_refreshed: None,
+            avc_refreshed: None,
+            antireflux_hold: None,
             reset_pending: false,
             commanded_run: None,
         }
@@ -160,6 +174,8 @@ impl Controller {
                 }
                 c.authority = next;
                 self.remote_refreshed = None;
+                self.agc_refreshed = None;
+                self.avc_refreshed = None;
             }
             WritePoint::Mode => c.mode = ControlMode::from_f64(v).unwrap_or(c.mode),
             WritePoint::RunMode => c.run_mode = RunMode::from_f64(v).unwrap_or(c.run_mode),
@@ -170,16 +186,21 @@ impl Controller {
             WritePoint::PSet => {
                 c.p_set = v;
                 self.mark_remote(now);
+                if self.state.authority == Authority::Remote {
+                    self.agc_refreshed = Some(now);
+                }
                 self.expect_power(now);
             }
-            WritePoint::QSet => {
-                c.q_set = v;
+            WritePoint::QSet | WritePoint::PfSet => {
+                if write.point == WritePoint::QSet {
+                    c.q_set = v;
+                } else {
+                    c.pf_set = v;
+                }
                 self.mark_remote(now);
-                self.expect_power(now);
-            }
-            WritePoint::PfSet => {
-                c.pf_set = v;
-                self.mark_remote(now);
+                if self.state.authority == Authority::Remote {
+                    self.avc_refreshed = Some(now);
+                }
                 self.expect_power(now);
             }
             WritePoint::StandbyEnable => c.standby_enable = v != 0.0,
@@ -574,6 +595,21 @@ impl Controller {
         (p, q)
     }
 
+    /// AGC/AVC 起作用：已投入、远程控制权、手动模式，且远程给定未超时。
+    fn update_remote_active(&mut self, now: Instant) {
+        let timeout = Duration::from_millis(self.config.remote_setpoint_timeout_ms);
+        let fresh =
+            |t: Option<Instant>| t.is_some_and(|t| now.saturating_duration_since(t) <= timeout);
+        let c = &mut self.state;
+        let remote = c.authority == Authority::Remote
+            && c.mode == ControlMode::Manual
+            && !c.safe_zero_active
+            && !c.protect_latched
+            && c.run_mode == RunMode::ConstantPower;
+        c.agc_active = remote && c.agc_enable && fresh(self.agc_refreshed);
+        c.avc_active = remote && c.avc_enable && fresh(self.avc_refreshed);
+    }
+
     /// 站级爬坡：常规调节按功率调节速率（kW/s）逼近目标。保护、急停、安全清零，以及停机等
     /// 强制归零立即执行，不受爬坡限制。
     fn ramp_target(&mut self, goal: f64, now: Instant) -> f64 {
@@ -603,6 +639,102 @@ impl Controller {
             || c.mode == ControlMode::Auto
     }
 
+    /// 并网点功能是否可用：恒功率、运行、无保护、并网点数据新鲜且符号已确认。
+    /// 符号未确认时宁可不动作，也不能按错误方向调节。
+    fn grid_functions_usable(&self, station: &StationState) -> Option<(f64, Option<f64>)> {
+        if self.forced_zero() || self.state.safe_zero_active || self.state.protect_latched {
+            return None;
+        }
+        let g = station.grid.as_ref()?;
+        if !(g.fresh && g.sign_confirmed) {
+            return None;
+        }
+        Some((g.p?, g.freq))
+    }
+
+    /// 在爬坡后的基准有功上叠加一次调频，再按防逆流钳位。返回最终站有功目标。
+    ///
+    /// 优先级：防逆流 > 一次调频 > 基准（手动给定或 AGC）。一次调频与防逆流不受爬坡限制。
+    fn apply_grid_functions(&mut self, station: &StationState, base_p: f64) -> f64 {
+        let c = &mut self.state;
+        c.pfr_active = false;
+        c.antireflux_active = false;
+        c.pfr_delta = None;
+        c.antireflux_derate = None;
+        c.antireflux_margin = None;
+        let Some((grid_p, freq)) = self.grid_functions_usable(station) else {
+            self.antireflux_hold = None;
+            return base_p;
+        };
+        let c = &mut self.state;
+        let mut p = base_p;
+
+        if c.pfr_enable
+            && let Some(f) = freq
+        {
+            let d = crate::grid::pfr_delta(f, self.rated_kw, &self.config.pfr);
+            c.pfr_delta = Some(d);
+            c.pfr_active = d != 0.0;
+            p += d;
+        }
+
+        if c.antireflux_enable {
+            let ar = &self.config.antireflux;
+            let fixed = ar.margin_kw.unwrap_or(self.rated_kw * 0.01);
+            let rate = ar.load_rate_kw_s.unwrap_or(self.rated_kw * 0.05);
+            // 数据滞后：并网点采集周期（实测最大值优先）+ 一个控制周期。
+            let link = self
+                .config
+                .grid
+                .as_ref()
+                .and_then(|g| station.link(&g.device))
+                .map(|l| {
+                    if l.samples > 0 {
+                        l.max_ms
+                    } else {
+                        l.mean_ms.unwrap_or(0.0)
+                    }
+                })
+                .unwrap_or(0.0);
+            let lag_s = (link + self.config.sample_interval_ms as f64) / 1000.0;
+            let margin = crate::grid::antireflux_margin(fixed, rate, lag_s);
+            c.antireflux_margin = Some(margin);
+            // 只在并网点有新采样时重新计算上限，其余周期保持。并网点电表通常比控制周期慢
+            // （0.5–2 s 对 200 ms）：若每个周期都用同一个旧的送电读数、配合已经更新的储能
+            // 出力重算，会把同一份逆流反复扣减，造成过调和振荡。
+            let seq = self
+                .config
+                .grid
+                .as_ref()
+                .and_then(|g| station.link(&g.device))
+                .map_or(0, |l| l.samples + l.mean_ms.is_some() as u64);
+            let max_p = match self.antireflux_hold {
+                Some((s, max)) if s == seq => max,
+                _ => {
+                    // 当前站实际有功：采样汇总（含故障单元出力）；缺失时用当前设定。
+                    let station_p = station.totals.p.unwrap_or(self.ramped_p);
+                    let max = crate::grid::antireflux_max_p(
+                        station_p,
+                        grid_p,
+                        c.antireflux_limit,
+                        margin,
+                    );
+                    self.antireflux_hold = Some((seq, max));
+                    max
+                }
+            };
+            let c = &mut self.state;
+            if p > max_p {
+                c.antireflux_derate = Some(p - max_p);
+                c.antireflux_active = true;
+                p = max_p;
+            } else {
+                c.antireflux_derate = Some(0.0);
+            }
+        }
+        p
+    }
+
     fn allocate_and_execute(
         &mut self,
         station: &mut StationState,
@@ -610,8 +742,11 @@ impl Controller {
         out: &mut Vec<(usize, Dispatch)>,
     ) {
         let (p_goal, q_target) = self.station_target();
-        let p_target = self.ramp_target(p_goal, now);
-        let ramping = (p_target - p_goal).abs() > 1e-9 || self.ramp_moved;
+        let p_base = self.ramp_target(p_goal, now);
+        let ramping = (p_base - p_goal).abs() > 1e-9 || self.ramp_moved;
+        let p_target = self.apply_grid_functions(station, p_base);
+        let grid_moved = (p_target - p_base).abs() > 1e-9;
+        self.update_remote_active(now);
         let c = &self.state;
         let params = BalanceParams {
             bits: c.soc_balance_ctrl,
@@ -696,6 +831,7 @@ impl Controller {
 
         self.state.target_p = Some(p_alloc.alloc.iter().sum());
         self.state.target_q = Some(q_alloc.iter().sum());
+        // 防逆流与一次调频改变的是实际目标，不是未分配：余量只算分配器分不出去的部分。
         self.state.target_p_unallocated = Some(p_alloc.unallocated);
         self.state.target_q_unallocated = Some(q_left);
 
@@ -706,10 +842,14 @@ impl Controller {
         // 爬坡途中的每一步都放行：爬坡本身已经限制了变化速率，若再被调节周期挡住，
         // 设备看到的会是周期性的阶跃，爬坡失去意义。调节周期只约束目标不变时的
         // 重新分配（SOC 均衡漂移、容量变化等）。
+        // 一次调频与防逆流起作用时同样立即执行。
         let urgent = self.state.safe_zero_active
             || self.state.protect_latched
             || membership_changed
-            || ramping;
+            || ramping
+            || grid_moved
+            || self.state.antireflux_active
+            || self.state.pfr_active;
         let period = Duration::from_secs_f64(self.state.power_period.max(0.0) / 1000.0);
         let allow_regulate = urgent
             || self

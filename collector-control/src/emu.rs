@@ -5,7 +5,7 @@
 //!
 //! 点位编号与分组见 `docs/emu-points.md`，本文件只实现其中“已实现”的点：
 //! - 1013/1014 站有功/无功，1201/1202 可充/可放，1301 SOC
-//! - 1601–1606 并网点电表，1701–1704 控制目标与未分配余量
+//! - 1601–1606 并网点电表，1701–1707 控制目标、未分配余量、防逆流与一次调频
 //! - 2101–2110 单元计数、接入检查与心跳，2201–2211 控制状态，2301–2305 命令结果
 //! - 6001–6106 遥调读回，7101–7104 投退读回
 //! - 单元 N（从 1 起，按配置顺序）占 `3000 + 100*N` 起的点位，偏移见 [`UnitField`]
@@ -402,6 +402,31 @@ impl EmuTable {
             Some("kvar"),
             &zero_f,
             |s| f(s.control.target_q_unallocated),
+        );
+
+        self.add(
+            1705,
+            "antireflux.margin",
+            "防逆流裕度",
+            Some("kW"),
+            &zero_f,
+            |s| f(s.control.antireflux_margin),
+        );
+        self.add(
+            1706,
+            "antireflux.derate",
+            "防逆流降额",
+            Some("kW"),
+            &zero_f,
+            |s| f(s.control.antireflux_derate),
+        );
+        self.add(
+            1707,
+            "pfr.delta",
+            "一次调频附加有功",
+            Some("kW"),
+            &zero_f,
+            |s| f(s.control.pfr_delta),
         );
 
         // 2201–2211 控制状态

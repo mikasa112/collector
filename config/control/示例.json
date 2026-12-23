@@ -2,6 +2,8 @@
   "version": 1,
   "sample_interval_ms": 200,
   "stale_after_ms": 5000,
+  "pfr": { "f_nominal_hz": 50.0, "deadband_hz": 0.03, "droop_pct": 3.0, "limit_pct": 10.0 },
+  "antireflux": { "margin_kw": 2.0, "load_rate_kw_s": 10.0 },
   "grid": {
     "device": "meter",
     "p": { "key": "activePower", "scale": 0.001, "sign": 1 },

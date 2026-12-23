@@ -392,7 +392,6 @@ pub struct ControlState {
     pub estop_active: bool,
     pub run_state: RunState,
     pub grid_switch_state: GridSwitchState,
-    /// 以下四个“起作用”状态在 P4 实现，当前恒为 false。
     pub antireflux_active: bool,
     pub pfr_active: bool,
     pub agc_active: bool,
@@ -410,6 +409,12 @@ pub struct ControlState {
     pub target_q_unallocated: Option<f64>,
     /// 心跳：每个发布周期加 1，溢出回绕（2110）。
     pub heartbeat: u32,
+    /// 防逆流当前保守裕度（kW），1705。
+    pub antireflux_margin: Option<f64>,
+    /// 防逆流削减的有功（kW），1706；未起作用时为 0。
+    pub antireflux_derate: Option<f64>,
+    /// 一次调频当前附加的有功（kW），1707；放电为正。
+    pub pfr_delta: Option<f64>,
 }
 
 impl Default for ControlState {
@@ -464,6 +469,9 @@ impl Default for ControlState {
             target_p_unallocated: None,
             target_q_unallocated: None,
             heartbeat: 0,
+            antireflux_margin: None,
+            antireflux_derate: None,
+            pfr_delta: None,
         }
     }
 }

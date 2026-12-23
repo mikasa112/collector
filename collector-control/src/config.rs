@@ -47,8 +47,46 @@ pub struct ControlConfig {
     #[serde(default = "default_soc_max")]
     pub soc_max: f64,
     #[serde(default)]
+    pub pfr: PfrConfig,
+    #[serde(default)]
+    pub antireflux: AntirefluxConfig,
+    #[serde(default)]
     pub grid: Option<GridConfig>,
     pub units: Vec<UnitConfig>,
+}
+
+/// 一次调频参数。调频功率 ΔP = −(Δf ∓ 死区) / (额定频率 × 调差率) × 全站额定有功，限幅 ±上限。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PfrConfig {
+    pub f_nominal_hz: f64,
+    /// 频率死区（Hz），偏差在死区内不动作。
+    pub deadband_hz: f64,
+    /// 调差率（%）。
+    pub droop_pct: f64,
+    /// 调频功率上限（% 全站额定有功）。
+    pub limit_pct: f64,
+}
+
+impl Default for PfrConfig {
+    fn default() -> Self {
+        Self {
+            f_nominal_hz: 50.0,
+            deadband_hz: 0.03,
+            droop_pct: 3.0,
+            limit_pct: 10.0,
+        }
+    }
+}
+
+/// 防逆流参数。保守裕度 = 固定裕度 + 负荷变化率 × 并网点采集周期。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AntirefluxConfig {
+    /// 固定裕度（kW），缺省为全站额定有功的 1%。
+    pub margin_kw: Option<f64>,
+    /// 负荷最大变化率（kW/s），缺省为全站额定有功的 5%/s。
+    pub load_rate_kw_s: Option<f64>,
 }
 
 fn default_confirm_timeout_ms() -> u64 {
@@ -286,6 +324,24 @@ impl ControlConfig {
             if value == 0 {
                 errors.push(format!("{name} 必须大于 0"));
             }
+        }
+        let p = &self.pfr;
+        if !(p.f_nominal_hz.is_finite() && p.f_nominal_hz > 0.0)
+            || !(p.deadband_hz.is_finite() && p.deadband_hz >= 0.0)
+            || !(p.droop_pct.is_finite() && p.droop_pct > 0.0)
+            || !(p.limit_pct.is_finite() && (0.0..=100.0).contains(&p.limit_pct))
+        {
+            errors.push(
+                "pfr: f_nominal_hz、droop_pct 必须为正，deadband_hz ≥ 0，limit_pct 在 0..=100"
+                    .into(),
+            );
+        }
+        let a = &self.antireflux;
+        if a.margin_kw.is_some_and(|v| !(v.is_finite() && v >= 0.0))
+            || a.load_rate_kw_s
+                .is_some_and(|v| !(v.is_finite() && v >= 0.0))
+        {
+            errors.push("antireflux: margin_kw、load_rate_kw_s 必须是非负有限数".into());
         }
         if !(self.confirm_tolerance_kw.is_finite() && self.confirm_tolerance_kw > 0.0) {
             errors.push("confirm_tolerance_kw 必须是正的有限数".into());

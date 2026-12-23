@@ -8,6 +8,7 @@ pub mod command;
 pub mod config;
 pub mod controller;
 pub mod emu;
+pub mod grid;
 pub mod input;
 pub mod model;
 pub mod runtime;
