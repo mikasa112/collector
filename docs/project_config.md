@@ -30,6 +30,7 @@ cargo run -p collector-cmd -- --config config/config.json
 | `MOD` | `mod` | `path` | 启用，`lua_scripts` |
 | `MODBUS_SERVER` | `modbus_server` | `host`、`port`、`conf_path` | 关闭，`0.0.0.0:9092` |
 | `IEC104_SERVER` | `iec104_server` | `host`、`port`、`conf_path` | 关闭，`0.0.0.0:2404` |
+| `CONTROL` | `control` | `conf_path` | 关闭；启用时 `conf_path` 不得为空，格式见 `docs/control-architecture.md` |
 
 工作表中出现的功能必须显式填写 `enable`，接受 `true/false` 或 `1/0`。未出现的功能由 Rust 使用上述默认值。启用服务时 `conf_path` 不得为空；关闭时允许空字符串。启用 Lua 时 `path` 不得为空。端口必须为 `1..65535`，监听地址必须是 IP 地址。
 

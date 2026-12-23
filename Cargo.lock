@@ -686,6 +686,7 @@ dependencies = [
  "anyhow",
  "clap",
  "collector-api",
+ "collector-control",
  "collector-core",
  "collector-script",
  "log",
@@ -697,6 +698,19 @@ dependencies = [
  "tracing-error",
  "tracing-log",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "collector-control"
+version = "0.1.0"
+dependencies = [
+ "collector-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

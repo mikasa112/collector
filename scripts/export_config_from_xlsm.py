@@ -171,6 +171,7 @@ FEATURES = {
         "max_connections": integer(0, 2**31 - 1), "multi_master": boolean,
         "select_timeout_ms": integer(1, 2**64 - 1), "require_select": boolean,
     }),
+    "CONTROL": ("control", {"conf_path": text}),
 }
 # Column name -> JSON key and parser. Empty optional cells are omitted, never converted to null.
 DEVICE_FIELDS = {

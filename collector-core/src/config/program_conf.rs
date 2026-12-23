@@ -9,6 +9,16 @@ pub struct Program {
     pub mod_: ModProgram,
     pub modbus_server: ModbusServerProgram,
     pub iec104_server: Iec104ServerProgram,
+    pub control: ControlProgram,
+}
+
+/// 站级控制（EMU），配置文件格式见 `docs/control-architecture.md`
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct ControlProgram {
+    pub enable: bool,
+    /// 控制配置 JSON 路径
+    pub conf_path: String,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -130,6 +140,11 @@ impl Program {
                 self.iec104_server.enable,
                 &self.iec104_server.conf_path,
             ),
+            (
+                "control.conf_path",
+                self.control.enable,
+                &self.control.conf_path,
+            ),
         ] {
             if enabled && value.trim().is_empty() {
                 return Err(format!("program.{field}: 启用时不能为空"));
@@ -148,6 +163,18 @@ impl Program {
 #[cfg(test)]
 mod tests {
     use super::Program;
+
+    #[test]
+    fn control_requires_conf_path_only_when_enabled() {
+        let off: Program = serde_json::from_str(r#"{"control":{"enable":false}}"#).unwrap();
+        off.validate().unwrap();
+        let bad: Program = serde_json::from_str(r#"{"control":{"enable":true}}"#).unwrap();
+        assert!(bad.validate().unwrap_err().contains("control.conf_path"));
+        let ok: Program =
+            serde_json::from_str(r#"{"control":{"enable":true,"conf_path":"c.json"}}"#).unwrap();
+        ok.validate().unwrap();
+        assert!(serde_json::from_str::<Program>(r#"{"control":{"mode":"x"}}"#).is_err());
+    }
 
     #[test]
     fn collection_program_rejects_retired_control_settings() {

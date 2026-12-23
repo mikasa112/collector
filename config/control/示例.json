@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "sample_interval_ms": 200,
+  "stale_after_ms": 5000,
+  "grid": {
+    "device": "meter",
+    "p": { "key": "activePower", "scale": 0.001, "sign": 1 },
+    "freq": "frequency",
+    "sign_confirmed": false,
+    "stale_after_ms": 1500
+  },
+  "units": [
+    {
+      "id": "pcs1",
+      "kind": "pcs",
+      "device": "pcs1",
+      "capabilities": { "p_ctrl": true, "q_ctrl": true, "charge": true, "discharge": true, "start_stop": true },
+      "points": {
+        "p_actual": "activePower",
+        "q_actual": "reactivePower",
+        "p_set": "activePowerSet",
+        "q_set": "reactivePowerSet",
+        "p_max_dis": "maxDischargePower",
+        "p_max_chg": "maxChargePower",
+        "soc": "soc",
+        "fault": "faultSummary",
+        "run_state": "runState",
+        "run_cmd": "startCmd",
+        "stop_cmd": "stopCmd"
+      },
+      "p_rated_kw": 125.0,
+      "s_rated_kva": 138.0,
+      "sign_confirmed": false
+    }
+  ]
+}

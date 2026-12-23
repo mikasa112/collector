@@ -1,0 +1,13 @@
+[package]
+name = "collector-control"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+collector-core = { path = "../collector-core" }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }

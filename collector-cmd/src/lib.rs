@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -161,6 +162,28 @@ fn start_script_engine(shutdown: &ShutdownManager) {
     });
 }
 
+/// 按配置启动站级控制（未启用时跳过）。配置无效时拒绝启动，而不是带病运行。
+fn start_control(
+    shutdown: &ShutdownManager,
+    known_devices: &HashSet<String>,
+) -> Result<(), String> {
+    let program = &config_provider().program().control;
+    if !program.enable {
+        return Ok(());
+    }
+    let config =
+        collector_control::ControlConfig::load(&program.conf_path).map_err(|e| e.to_string())?;
+    let (_handle, task) = collector_control::start(
+        config,
+        known_devices,
+        collector_core::center::data_center(),
+        shutdown.child_token(),
+    )
+    .map_err(|e| e.to_string())?;
+    shutdown.spawn("control", task);
+    Ok(())
+}
+
 /// 优雅关闭所有组件
 async fn shutdown_all(mut manager: DevManager) {
     manager.stop_all().await;
@@ -191,9 +214,19 @@ pub async fn cmd() {
         .await
         .expect("数据库初始化失败");
 
+    let known_devices: HashSet<String> = project.project.devices.keys().cloned().collect();
     let devices = std::mem::take(&mut project.project.devices);
     let mut manager = DevManager::new(devices);
     manager.start_all().await;
+
+    // 控制层先于北向服务启动，北向才能读到 `emu` 设备。配置错误直接退出。
+    if let Err(e) = start_control(&shutdown, &known_devices) {
+        error!("站级控制启动失败: {}", e);
+        shutdown.cancel();
+        shutdown.join(Duration::from_secs(10)).await;
+        shutdown_all(manager).await;
+        return;
+    }
 
     start_north_modbus_server(shutdown.clone());
 
