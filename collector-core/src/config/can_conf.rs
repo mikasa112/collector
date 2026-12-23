@@ -8,7 +8,7 @@ use crate::{
         optional_shared_str, required_f64, required_hex, required_shared_str, required_str,
         required_usize_integerish,
     },
-    core::point::{Bits, Translator, Words},
+    core::point::{Bits, DataPoint, MetaCache, PointMeta, Translator, Val, Words},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -247,9 +247,22 @@ pub struct CanSignalConfig {
     pub key: Arc<str>,
     pub trans: Option<Arc<Translator>>,
     pub enum_bits: Option<Arc<Bits>>,
+    /// 点位元数据缓存，采集时只克隆指针。
+    pub meta: MetaCache,
 }
 
 impl CanSignalConfig {
+    pub fn to_data_point(&self, value: Val) -> DataPoint {
+        let meta = self.meta.get_or_build(|| PointMeta {
+            translator: self.trans.clone(),
+            bits: self.enum_bits.clone(),
+            words: self.enum_values.clone(),
+            unit: self.unit.clone(),
+            ..PointMeta::new(self.key.clone(), self.name.clone())
+        });
+        DataPoint::new(self.id, value, meta)
+    }
+
     fn new(row: &[Data]) -> Result<Self, CanConfParseError> {
         const ENTITY: &str = "CAN信号配置";
         if row.len() < 10 {
@@ -300,6 +313,7 @@ impl CanSignalConfig {
             .and_then(|it| it.get_string().and_then(|str| Bits::try_from(str).ok()));
         let enum_bits = enum_bits.map(Arc::new);
         Ok(Self {
+            meta: Default::default(),
             id,
             name,
             frame_id,
@@ -340,9 +354,19 @@ pub struct CanSignalExtConfig {
     pub invalid_val: Option<u32>,
     pub key: Arc<str>,
     pub trans: Option<Arc<Translator>>,
+    /// 点位元数据缓存，采集时只克隆指针。
+    pub meta: MetaCache,
 }
 
 impl CanSignalExtConfig {
+    pub fn to_data_point(&self, value: Val) -> DataPoint {
+        let meta = self.meta.get_or_build(|| PointMeta {
+            translator: self.trans.clone(),
+            ..PointMeta::new(self.key.clone(), self.name.clone())
+        });
+        DataPoint::new(self.id, value, meta)
+    }
+
     fn new(row: &[Data]) -> Result<Self, CanConfParseError> {
         const ENTITY: &str = "CAN扩展信号配置";
         if row.len() < 16 {
@@ -400,6 +424,7 @@ impl CanSignalExtConfig {
             .and_then(|str| Translator::try_from(str).ok());
         let trans = trans.map(Arc::new);
         Ok(Self {
+            meta: Default::default(),
             id,
             name,
             poly_name,

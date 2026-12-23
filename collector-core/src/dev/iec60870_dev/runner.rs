@@ -37,20 +37,7 @@ pub(super) struct Iec60870Runner {
 impl Iec60870Runner {
     /// 上报通讯故障位：false = 有通讯，true = 无通讯。
     fn set_comm_fault(&self, fault: bool) {
-        data_center().ingest(
-            &self.id,
-            vec![DataPoint {
-                id: crate::config::iec104_conf::COMM_STATUS_ID,
-                name: "通讯状态".into(),
-                value: Val::U8(fault as u8),
-                key: "communicationStatus".into(),
-                translator: None,
-                bits: None,
-                words: None,
-                unit: None,
-                level: None,
-            }],
-        );
+        data_center().ingest(&self.id, vec![DataPoint::comm_status(fault)]);
     }
 
     fn stop_requested(stop_rx: &watch::Receiver<bool>) -> bool {
@@ -318,6 +305,7 @@ mod tests {
 
     fn cfg(kind: PointKind, scale: f64, offset: f64) -> Iec104Config {
         Iec104Config {
+            meta: Default::default(),
             id: 1,
             key: "k".into(),
             name: "n".into(),

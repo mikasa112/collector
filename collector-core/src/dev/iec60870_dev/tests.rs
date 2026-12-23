@@ -38,6 +38,7 @@ fn cfg(
     offset: f64,
 ) -> Iec104Config {
     Iec104Config {
+        meta: Default::default(),
         id,
         key: key.into(),
         name: key.into(),

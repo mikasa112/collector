@@ -11,7 +11,9 @@ use crate::{
         optional_shared_str, required_f64, required_shared_str, required_str,
         required_usize_integerish,
     },
-    core::point::{Bits, DataPoint, PointId, Translator, Val, WarnLevel, Words},
+    core::point::{
+        Bits, DataPoint, MetaCache, PointId, PointMeta, Translator, Val, WarnLevel, Words,
+    },
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -21,7 +23,7 @@ pub enum Iec61850ConfigsError {
 }
 
 /// 设备通讯状态点占用的 id，点表不可使用。
-pub const COMM_STATUS_ID: PointId = 0xFFFF;
+pub use crate::core::point::COMM_STATUS_ID;
 
 /// 点表"type"列的取值。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,21 +133,21 @@ pub struct Iec61850Config {
     pub level: Option<WarnLevel>,
     pub ctl_opts: CtlOpts,
     pub feedback: Option<Arc<str>>,
+    /// 点位元数据缓存，采集时只克隆指针。
+    pub meta: MetaCache,
 }
 
 impl Iec61850Config {
     pub fn to_data_point(&self, value: Val) -> DataPoint {
-        DataPoint {
-            id: self.id,
-            key: self.key.clone(),
-            name: self.name.clone(),
-            value,
+        let meta = self.meta.get_or_build(|| PointMeta {
             translator: self.trans.clone(),
             bits: self.warn_bits.clone(),
             words: self.status_words.clone(),
             unit: self.unit.clone(),
             level: self.level,
-        }
+            ..PointMeta::new(self.key.clone(), self.name.clone())
+        });
+        DataPoint::new(self.id, value, meta)
     }
 
     fn build(row: &[Data]) -> Result<Self, anyhow::Error> {
@@ -216,6 +218,7 @@ impl Iec61850Config {
             .filter(|s| !s.is_empty());
 
         Ok(Self {
+            meta: Default::default(),
             id,
             key,
             name,

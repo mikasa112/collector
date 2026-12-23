@@ -9,7 +9,9 @@ use crate::{
         optional_shared_str, required_f64, required_shared_str, required_str,
         required_usize_integerish,
     },
-    core::point::{Bits, Translator, WarnLevel, Words},
+    core::point::{
+        Bits, DataPoint, MetaCache, PointId, PointMeta, Translator, Val, WarnLevel, Words,
+    },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -296,9 +298,23 @@ pub struct ModbusConfig {
     pub warn_bits: Option<Arc<Bits>>,
     /// 单点告警等级：用于"单个遥信点位本身就是一个告警"的场景（值非0即命中该等级告警）
     pub level: Option<WarnLevel>,
+    /// 点位元数据缓存，采集时只克隆指针。
+    pub meta: MetaCache,
 }
 
 impl ModbusConfig {
+    pub fn to_data_point(&self, value: Val) -> DataPoint {
+        let meta = self.meta.get_or_build(|| PointMeta {
+            translator: self.trans.clone(),
+            bits: self.warn_bits.clone(),
+            words: self.status_words.clone(),
+            unit: self.unit.clone(),
+            level: self.level,
+            ..PointMeta::new(self.key.clone(), self.name.clone())
+        });
+        DataPoint::new(self.id as PointId, value, meta)
+    }
+
     fn build(row: &[Data]) -> Result<Self, anyhow::Error> {
         let id = required_f64(row, 0, "序号")?;
         if !(0.0..=(u16::MAX as f64)).contains(&id) {
@@ -370,6 +386,7 @@ impl ModbusConfig {
             status_words,
             warn_bits,
             level,
+            meta: Default::default(),
         })
     }
 }

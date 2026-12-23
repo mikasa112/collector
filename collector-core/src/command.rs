@@ -17,11 +17,14 @@ pub enum Origin {
     Script,
     Modbus,
     Iec104,
+    /// 站级控制运行时自身的下发（只能由进程内的控制层赋值，不来自外部入口）。
+    Control,
 }
 
 impl Origin {
+    /// 受北向远程闸门约束的来源；本地 API 与控制层自身不受约束。
     pub fn is_remote(self) -> bool {
-        self != Self::Api
+        !matches!(self, Self::Api | Self::Control)
     }
 }
 
@@ -217,6 +220,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_external_origins_are_remote() {
+        assert!(!Origin::Api.is_remote());
+        assert!(!Origin::Control.is_remote());
+        assert!(Origin::Script.is_remote());
+        assert!(Origin::Modbus.is_remote());
+        assert!(Origin::Iec104.is_remote());
+    }
+
     struct Reject;
     impl AdmissionPolicy for Reject {
         fn check(&self, _: Origin, _: &Command) -> Result<(), CommandError> {
@@ -231,7 +243,13 @@ mod tests {
         center.attach_downlink("policy-test", tx).unwrap();
         let service = CommandService::default();
         service.install(Arc::new(Reject));
-        for origin in [Origin::Api, Origin::Script, Origin::Modbus, Origin::Iec104] {
+        for origin in [
+            Origin::Api,
+            Origin::Script,
+            Origin::Modbus,
+            Origin::Iec104,
+            Origin::Control,
+        ] {
             assert!(matches!(
                 service.submit(&center, origin, vec![command("policy-test")]),
                 Err(CommandError::Rejected(_))

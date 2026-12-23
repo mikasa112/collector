@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, OnceLock};
+use std::time::SystemTime;
 use std::{
     collections::HashMap,
     fmt::{Debug, Display},
@@ -14,6 +15,9 @@ pub enum ValError {
 }
 
 pub type PointId = u32;
+
+/// 每台设备自带的通讯状态点 ID：`0` 有通讯，`1` 无通讯。各协议配置不得占用。
+pub const COMM_STATUS_ID: PointId = 0xFFFF;
 
 /// 数据点引用方式
 ///
@@ -89,119 +93,91 @@ macro_rules! down {
     };
 }
 
+/// 标量数值转换：`Bool` 视为 0/1，`List` 不可转换。
+macro_rules! scalar_as {
+    ($val:expr, $t:ty) => {
+        match $val {
+            Val::Bool(v) => Ok(*v as u8 as $t),
+            Val::U8(v) => Ok(*v as $t),
+            Val::I8(v) => Ok(*v as $t),
+            Val::I16(v) => Ok(*v as $t),
+            Val::U16(v) => Ok(*v as $t),
+            Val::I32(v) => Ok(*v as $t),
+            Val::U32(v) => Ok(*v as $t),
+            Val::I64(v) => Ok(*v as $t),
+            Val::U64(v) => Ok(*v as $t),
+            Val::F64(v) => Ok(*v as $t),
+            Val::List(_) => Err(ValError::InvalidValue),
+        }
+    };
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Val {
+    Bool(bool),
     U8(u8),
     I8(i8),
     I16(i16),
-    I32(i32),
     U16(u16),
+    I32(i32),
     U32(u32),
+    I64(i64),
+    U64(u64),
     F64(f64),
     List(Vec<Val>),
 }
 
 impl Val {
     pub fn as_bool(&self) -> Result<bool, ValError> {
-        match self {
-            Val::U8(v) => Ok(*v != 0),
-            Val::I8(v) => Ok(*v != 0),
-            Val::I16(v) => Ok(*v != 0),
-            Val::I32(v) => Ok(*v != 0),
-            Val::U16(v) => Ok(*v != 0),
-            Val::U32(v) => Ok(*v != 0),
-            Val::F64(v) => Ok(v.abs() > f64::EPSILON),
-            Val::List(_) => Err(ValError::InvalidValue),
-        }
+        self.as_f64().map(|v| v.abs() > f64::EPSILON)
     }
 
     pub fn as_f64(&self) -> Result<f64, ValError> {
-        match self {
-            Val::U8(v) => Ok(*v as f64),
-            Val::I8(v) => Ok(*v as f64),
-            Val::I16(v) => Ok(*v as f64),
-            Val::I32(v) => Ok(*v as f64),
-            Val::U16(v) => Ok(*v as f64),
-            Val::U32(v) => Ok(*v as f64),
-            Val::F64(v) => Ok(*v),
-            Val::List(_) => Err(ValError::InvalidValue),
-        }
+        scalar_as!(self, f64)
     }
 
+    /// 与 `as` 转换语义一致：负数回绕、浮点饱和。
     pub fn as_u32(&self) -> Result<u32, ValError> {
-        match self {
-            Val::U8(v) => Ok(*v as u32),
-            Val::I8(v) => Ok(*v as u32),
-            Val::I16(v) => Ok(*v as u32),
-            Val::I32(v) => Ok(*v as u32),
-            Val::U16(v) => Ok(*v as u32),
-            Val::U32(v) => Ok(*v),
-            Val::F64(v) => Ok(*v as u32),
-            Val::List(_) => Err(ValError::InvalidValue),
+        scalar_as!(self, u32)
+    }
+
+    pub fn is_scalar(&self) -> bool {
+        !matches!(self, Val::List(_))
+    }
+}
+
+macro_rules! impl_try_from_val {
+    ($t:ty, $method:ident) => {
+        impl TryFrom<Val> for $t {
+            type Error = ValError;
+            fn try_from(value: Val) -> Result<Self, Self::Error> {
+                value.$method()
+            }
         }
-    }
+        impl TryFrom<&Val> for $t {
+            type Error = ValError;
+            fn try_from(value: &Val) -> Result<Self, Self::Error> {
+                value.$method()
+            }
+        }
+    };
 }
-
-impl TryFrom<Val> for bool {
-    type Error = ValError;
-
-    fn try_from(value: Val) -> Result<Self, Self::Error> {
-        value.as_bool()
-    }
-}
-
-impl TryFrom<&Val> for bool {
-    type Error = ValError;
-
-    fn try_from(value: &Val) -> Result<Self, Self::Error> {
-        value.as_bool()
-    }
-}
-
-impl TryFrom<Val> for f64 {
-    type Error = ValError;
-
-    fn try_from(value: Val) -> Result<Self, Self::Error> {
-        value.as_f64()
-    }
-}
-
-impl TryFrom<&Val> for f64 {
-    type Error = ValError;
-
-    fn try_from(value: &Val) -> Result<Self, Self::Error> {
-        value.as_f64()
-    }
-}
-
-impl TryFrom<&Val> for u32 {
-    type Error = ValError;
-
-    fn try_from(value: &Val) -> Result<Self, Self::Error> {
-        value.as_u32()
-    }
-}
-
-impl TryFrom<Val> for u32 {
-    type Error = ValError;
-
-    fn try_from(value: Val) -> Result<Self, Self::Error> {
-        value.as_u32()
-    }
-}
+impl_try_from_val!(bool, as_bool);
+impl_try_from_val!(f64, as_f64);
+impl_try_from_val!(u32, as_u32);
 
 impl Serialize for Val {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
+            Val::Bool(v) => serializer.serialize_bool(*v),
             Val::U8(v) => serializer.serialize_u8(*v),
             Val::I8(v) => serializer.serialize_i8(*v),
             Val::I16(v) => serializer.serialize_i16(*v),
-            Val::I32(v) => serializer.serialize_i32(*v),
             Val::U16(v) => serializer.serialize_u16(*v),
+            Val::I32(v) => serializer.serialize_i32(*v),
             Val::U32(v) => serializer.serialize_u32(*v),
+            Val::I64(v) => serializer.serialize_i64(*v),
+            Val::U64(v) => serializer.serialize_u64(*v),
             Val::F64(v) => serializer.serialize_f64(*v),
             Val::List(items) => {
                 let mut seq = serializer.serialize_seq(Some(items.len()))?;
@@ -215,44 +191,46 @@ impl Serialize for Val {
 }
 
 impl<'de> Deserialize<'de> for Val {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct ValVisitor;
 
         impl<'de> serde::de::Visitor<'de> for ValVisitor {
             type Value = Val;
 
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a number or array of numbers")
+                f.write_str("a bool, a number or array of them")
             }
 
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Val, E> {
+                Ok(Val::Bool(v))
+            }
+
+            /// 取能容纳的最小无符号类型，超过 u32 的保持 u64 精度。
             fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Val, E> {
-                if v <= u8::MAX as u64 {
-                    Ok(Val::U8(v as u8))
-                } else if v <= u16::MAX as u64 {
-                    Ok(Val::U16(v as u16))
-                } else if v <= u32::MAX as u64 {
-                    Ok(Val::U32(v as u32))
+                Ok(if let Ok(v) = u8::try_from(v) {
+                    Val::U8(v)
+                } else if let Ok(v) = u16::try_from(v) {
+                    Val::U16(v)
+                } else if let Ok(v) = u32::try_from(v) {
+                    Val::U32(v)
                 } else {
-                    Ok(Val::F64(v as f64))
-                }
+                    Val::U64(v)
+                })
             }
 
             fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Val, E> {
                 if v >= 0 {
                     return self.visit_u64(v as u64);
                 }
-                if v >= i8::MIN as i64 {
-                    Ok(Val::I8(v as i8))
-                } else if v >= i16::MIN as i64 {
-                    Ok(Val::I16(v as i16))
-                } else if v >= i32::MIN as i64 {
-                    Ok(Val::I32(v as i32))
+                Ok(if let Ok(v) = i8::try_from(v) {
+                    Val::I8(v)
+                } else if let Ok(v) = i16::try_from(v) {
+                    Val::I16(v)
+                } else if let Ok(v) = i32::try_from(v) {
+                    Val::I32(v)
                 } else {
-                    Ok(Val::F64(v as f64))
-                }
+                    Val::I64(v)
+                })
             }
 
             fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Val, E> {
@@ -275,20 +253,23 @@ impl<'de> Deserialize<'de> for Val {
 impl Display for Val {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Val::U8(v) => write!(f, "{}", *v),
-            Val::I8(v) => write!(f, "{}", *v),
-            Val::I16(v) => write!(f, "{}", *v),
-            Val::I32(v) => write!(f, "{}", *v),
-            Val::U16(v) => write!(f, "{}", *v),
-            Val::U32(v) => write!(f, "{}", *v),
-            Val::F64(v) => write!(f, "{}", *v),
+            Val::Bool(v) => write!(f, "{v}"),
+            Val::U8(v) => write!(f, "{v}"),
+            Val::I8(v) => write!(f, "{v}"),
+            Val::I16(v) => write!(f, "{v}"),
+            Val::U16(v) => write!(f, "{v}"),
+            Val::I32(v) => write!(f, "{v}"),
+            Val::U32(v) => write!(f, "{v}"),
+            Val::I64(v) => write!(f, "{v}"),
+            Val::U64(v) => write!(f, "{v}"),
+            Val::F64(v) => write!(f, "{v}"),
             Val::List(vals) => {
                 write!(f, "[")?;
                 for (i, val) in vals.iter().enumerate() {
                     if i > 0 {
                         write!(f, ", ")?;
                     }
-                    write!(f, "{}", val)?;
+                    write!(f, "{val}")?;
                 }
                 write!(f, "]")
             }
@@ -296,29 +277,193 @@ impl Display for Val {
     }
 }
 
+/// 数据质量。按严重程度分为可用（`Good`）、存疑（`OutOfRange`）与不可用（`Invalid`/`NoComm`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Quality {
+    #[default]
+    Good,
+    /// 值超出点位配置的工程量程，仍保留原值。
+    OutOfRange,
+    /// 设备自身标记为无效（如 IEC 104 的 IV 位）。
+    Invalid,
+    /// 与设备通讯中断，值是中断前的最后一次采样。
+    NoComm,
+}
+
+impl Quality {
+    pub fn is_good(self) -> bool {
+        self == Self::Good
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Good => "good",
+            Self::OutOfRange => "out_of_range",
+            Self::Invalid => "invalid",
+            Self::NoComm => "no_comm",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Good, Self::OutOfRange, Self::Invalid, Self::NoComm]
+            .into_iter()
+            .find(|q| q.as_str().eq_ignore_ascii_case(s))
+    }
+
+    /// 不可用的值不得参与闭环控制。
+    pub fn is_bad(self) -> bool {
+        matches!(self, Self::Invalid | Self::NoComm)
+    }
+}
+
+/// 点位的静态描述，来自配置，同一个点位的所有采样共享一份。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PointMeta {
+    /// 业务友好的字符串标识。
+    pub key: Arc<str>,
+    /// 中文名称。
+    pub name: Arc<str>,
+    pub unit: Option<Arc<str>>,
+    pub translator: Option<Arc<Translator>>,
+    /// 按比特解析。
+    pub bits: Option<Arc<Bits>>,
+    /// 按字解析。
+    pub words: Option<Arc<Words>>,
+    /// 单点告警等级，值非 0 即命中该等级告警。
+    pub level: Option<WarnLevel>,
+    /// 工程量程 `(下限, 上限)`；超出时质量降为 [`Quality::OutOfRange`]。
+    pub range: Option<(f64, f64)>,
+    /// 变化死区：与已保存值的差小于它时视为未变化，不触发通知。
+    pub deadband: Option<f64>,
+}
+
+impl PointMeta {
+    pub fn new(key: impl Into<Arc<str>>, name: impl Into<Arc<str>>) -> Self {
+        Self {
+            key: key.into(),
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn into_shared(self) -> Arc<Self> {
+        Arc::new(self)
+    }
+}
+
+/// 配置里的 [`PointMeta`] 缓存：首次采样时由配置字段构建，之后只克隆指针。
+///
+/// 克隆配置得到空缓存，因此修改克隆体不会读到旧元数据；比较配置时忽略缓存。
+#[derive(Default)]
+pub struct MetaCache(OnceLock<Arc<PointMeta>>);
+
+impl MetaCache {
+    pub fn get_or_build(&self, build: impl FnOnce() -> PointMeta) -> Arc<PointMeta> {
+        self.0.get_or_init(|| Arc::new(build())).clone()
+    }
+}
+
+impl Clone for MetaCache {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for MetaCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Debug for MetaCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MetaCache")
+    }
+}
+
+/// 一次采样：值、质量与时间，描述见 [`PointMeta`]。
+///
+/// 读取元数据字段可直接 `point.key`，经 `Deref` 转到 [`PointMeta`]。
 #[derive(Debug, Clone, PartialEq)]
 pub struct DataPoint {
     /// 数据点ID, 全局唯一
     pub id: PointId,
-    /// 数据点key
-    pub key: Arc<str>,
-    /// 数据点中文名称
-    pub name: Arc<str>,
-    /// 数据点值
     pub value: Val,
-    /// 数据点翻译
-    pub translator: Option<Arc<Translator>>,
-    /// 数据点按比特解析
-    pub bits: Option<Arc<Bits>>,
-    /// 数据点按字解析
-    pub words: Option<Arc<Words>>,
-    /// 数据点单位
-    pub unit: Option<Arc<str>>,
-    /// 数据点告警等级，值非0即命中该等级告警
-    pub level: Option<WarnLevel>,
+    pub quality: Quality,
+    /// 值最近一次被接受（变化）的时间；采集器未提供时由 `DataCenter::ingest` 盖章。
+    /// 它不是数据新鲜度，新鲜度见 `DataCenter::last_ingest`。
+    pub ts: Option<SystemTime>,
+    pub meta: Arc<PointMeta>,
+}
+
+impl std::ops::Deref for DataPoint {
+    type Target = PointMeta;
+
+    fn deref(&self) -> &PointMeta {
+        &self.meta
+    }
 }
 
 impl DataPoint {
+    pub fn new(id: PointId, value: Val, meta: Arc<PointMeta>) -> Self {
+        Self {
+            id,
+            value,
+            quality: Quality::Good,
+            ts: None,
+            meta,
+        }
+    }
+
+    /// 通讯状态点：`fault` 为 true 表示与设备无通讯。
+    pub fn comm_status(fault: bool) -> Self {
+        static META: LazyLock<Arc<PointMeta>> =
+            LazyLock::new(|| PointMeta::new("communicationStatus", "通讯状态").into_shared());
+        Self::new(COMM_STATUS_ID, Val::U8(fault as u8), META.clone())
+    }
+
+    pub fn with_quality(mut self, quality: Quality) -> Self {
+        self.quality = quality;
+        self
+    }
+
+    pub fn with_ts(mut self, ts: SystemTime) -> Self {
+        self.ts = Some(ts);
+        self
+    }
+
+    /// 按量程校验：越界且质量为 Good 时降为 `OutOfRange`。
+    pub fn apply_range(&mut self) {
+        let Some((lo, hi)) = self.meta.range else {
+            return;
+        };
+        if self.quality.is_good()
+            && let Ok(v) = self.value.as_f64()
+            && (v < lo || v > hi)
+        {
+            self.quality = Quality::OutOfRange;
+        }
+    }
+
+    /// 相对已保存的 `old`，本次采样是否不构成变化。忽略时间戳，并应用死区。
+    pub fn is_redundant_of(&self, old: &DataPoint) -> bool {
+        if self.quality != old.quality
+            || !(Arc::ptr_eq(&self.meta, &old.meta) || self.meta == old.meta)
+        {
+            return false;
+        }
+        if self.value == old.value {
+            return true;
+        }
+        match (self.meta.deadband, &self.value, &old.value) {
+            (Some(band), new, old) if new.is_scalar() && old.is_scalar() => {
+                matches!((new.as_f64(), old.as_f64()), (Ok(n), Ok(o)) if (n - o).abs() < band)
+            }
+            _ => false,
+        }
+    }
+
     /// 若配置了单点告警等级且当前值非0，返回命中的告警等级
     pub fn active_alarm_level(&self) -> Option<WarnLevel> {
         let level = self.level?;
@@ -333,12 +478,12 @@ impl DataPoint {
         let Some(warn_bits) = &self.bits else {
             return vec![];
         };
+        // 第 i 位对应 bits[i]，必须按原始位号判断，再过滤无告警等级的位。
         warn_bits
             .bits
             .iter()
-            .filter(|it| it.level != WarnLevel::None)
             .enumerate()
-            .filter(|(i, _)| (v >> i) & 1 == 1)
+            .filter(|(i, bit)| bit.level != WarnLevel::None && (v >> i) & 1 == 1)
             .map(|(_, bit)| bit.clone())
             .collect()
     }
@@ -352,22 +497,6 @@ impl DataPoint {
 impl Display for DataPoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}:{}", self.name, self.value)
-    }
-}
-
-#[derive(Debug)]
-pub struct DataPoints(pub Vec<DataPoint>);
-
-impl Display for DataPoints {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "[")?;
-        for (idx, point) in self.0.iter().enumerate() {
-            if idx > 0 {
-                write!(f, ", ")?;
-            }
-            write!(f, "{}", point)?;
-        }
-        write!(f, "]")
     }
 }
 
@@ -526,6 +655,83 @@ impl TryFrom<&str> for Word {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warning_uses_original_bit_positions() {
+        // bit0 无等级，bit1 为 Normal，bit2 无等级，bit3 为 High
+        let mut bits: [Bit; 16] = std::array::from_fn(|_| Bit::default());
+        bits[1] = Bit::try_from("b1|b1|1").unwrap();
+        bits[3] = Bit::try_from("b3|b3|2").unwrap();
+        let meta = PointMeta {
+            bits: Some(Arc::new(Bits { bits })),
+            ..PointMeta::new("alarm", "alarm")
+        };
+        let at = |v: u16| {
+            DataPoint::new(1, Val::U16(v), meta.clone().into_shared())
+                .warning()
+                .iter()
+                .map(|b| b.zh.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(at(0b0010), ["b1"]); // 只置位 bit1
+        assert_eq!(at(0b1000), ["b3"]); // 只置位 bit3
+        assert_eq!(at(0b0101), Vec::<String>::new()); // 无等级的位不报告
+        assert_eq!(at(0b1010), ["b1", "b3"]);
+    }
+
+    #[test]
+    fn val_json_keeps_64_bit_precision_and_bool() {
+        let big = u64::MAX - 1;
+        let v: Val = serde_json::from_str(&big.to_string()).unwrap();
+        assert_eq!(v, Val::U64(big));
+        assert_eq!(serde_json::to_string(&v).unwrap(), big.to_string());
+        let v: Val = serde_json::from_str(&i64::MIN.to_string()).unwrap();
+        assert_eq!(v, Val::I64(i64::MIN));
+        assert_eq!(
+            serde_json::from_str::<Val>("true").unwrap(),
+            Val::Bool(true)
+        );
+        assert_eq!(serde_json::from_str::<Val>("200").unwrap(), Val::U8(200));
+        assert_eq!(serde_json::from_str::<Val>("-1").unwrap(), Val::I8(-1));
+        assert_eq!(serde_json::to_string(&Val::Bool(false)).unwrap(), "false");
+    }
+
+    #[test]
+    fn val_scalar_conversions() {
+        assert_eq!(Val::Bool(true).as_f64().unwrap(), 1.0);
+        assert!(Val::U64(u64::MAX).as_bool().unwrap());
+        assert!(!Val::I64(0).as_bool().unwrap());
+        assert_eq!(Val::I64(-5).as_f64().unwrap(), -5.0);
+        assert!(Val::List(vec![]).as_f64().is_err());
+        assert!(Val::List(vec![]).as_bool().is_err());
+    }
+
+    #[test]
+    fn quality_round_trips_through_strings() {
+        for q in [
+            Quality::Good,
+            Quality::OutOfRange,
+            Quality::Invalid,
+            Quality::NoComm,
+        ] {
+            assert_eq!(Quality::parse(q.as_str()), Some(q));
+        }
+        assert_eq!(Quality::parse("NO_COMM"), Some(Quality::NoComm));
+        assert_eq!(Quality::parse("bogus"), None);
+        assert!(Quality::NoComm.is_bad() && Quality::Invalid.is_bad());
+        assert!(!Quality::OutOfRange.is_bad() && !Quality::OutOfRange.is_good());
+    }
+
+    #[test]
+    fn meta_cache_is_shared_until_cloned() {
+        let cache = MetaCache::default();
+        let a = cache.get_or_build(|| PointMeta::new("k", "n"));
+        let b = cache.get_or_build(|| unreachable!("already built"));
+        assert!(Arc::ptr_eq(&a, &b));
+        let cloned = cache.clone();
+        let c = cloned.get_or_build(|| PointMeta::new("k2", "n"));
+        assert_eq!(c.key.as_ref(), "k2");
+    }
 
     #[test]
     fn test_parse_translator() {

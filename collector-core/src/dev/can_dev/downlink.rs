@@ -370,6 +370,7 @@ mod tests {
                 enable: true,
             },
             signals: vec![CanSignal::Normal(CanSignalConfig {
+                meta: Default::default(),
                 id: 10,
                 name: "enabled_point".into(),
                 frame_id: 0x100,
@@ -404,6 +405,7 @@ mod tests {
                 enable: false,
             },
             signals: vec![CanSignal::Normal(CanSignalConfig {
+                meta: Default::default(),
                 id: 20,
                 name: "disabled_point".into(),
                 frame_id: 0x200,

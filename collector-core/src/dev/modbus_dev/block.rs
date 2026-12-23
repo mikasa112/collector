@@ -276,17 +276,7 @@ impl Blocks {
             let Some(value) = value else {
                 continue;
             };
-            out.push(DataPoint {
-                id: region.cfg.id as u32,
-                name: region.cfg.name.clone(),
-                value,
-                key: region.cfg.key.clone(),
-                translator: region.cfg.trans.clone(),
-                bits: region.cfg.warn_bits.clone(),
-                words: region.cfg.status_words.clone(),
-                unit: region.cfg.unit.clone(),
-                level: region.cfg.level,
-            });
+            out.push(region.cfg.to_data_point(value));
         }
         out
     }
@@ -452,6 +442,7 @@ mod tests {
         data_type: ModbusDataType,
     ) -> ModbusConfig {
         ModbusConfig {
+            meta: Default::default(),
             id: 1,
             name: "p".into(),
             data_type,

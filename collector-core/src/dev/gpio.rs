@@ -409,18 +409,13 @@ async fn handle_do(
                                 }
                             };
                             if let Some(handle) = output_handles.get_mut(key.as_str()) {
-                                let value = match dp.value {
-                                    Val::U8(v) => v,
-                                    Val::I8(v) => (v != 0) as u8,
-                                    Val::I16(v) => (v != 0) as u8,
-                                    Val::I32(v) => (v != 0) as u8,
-                                    Val::U16(v) => (v != 0) as u8,
-                                    Val::U32(v) => (v != 0) as u8,
-                                    Val::F64(v) => (v.abs() > f64::EPSILON) as u8,
+                                let value = match &dp.value {
                                     Val::List(_) => {
                                         tracing::warn!("[{}] GPIO[{}] 不支持List类型", id, key);
                                         continue;
                                     }
+                                    Val::U8(v) => *v,
+                                    other => other.as_bool().unwrap_or(false) as u8,
                                 };
 
                                 // 设置 GPIO 输出

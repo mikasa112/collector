@@ -5,16 +5,13 @@ use std::{
 
 use collector_core::{
     center::{DataCenterError, data_center},
-    core::point::{DataPoint, DownDataPoint, PointId, PointRef, Val},
+    core::point::{DataPoint, DownDataPoint, PointId, PointMeta, PointRef, Quality, Val},
 };
 use mlua::{Function, Lua, RegistryKey, Table, UserData, UserDataMethods, Value};
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use super::dc::val_to_lua;
 use crate::engine::EngineCmd;
-
-/// 与 modbus_dev/can_dev 保持一致的"通讯状态"点位
-const COMM_STATUS_ID: PointId = 0xFFFF;
 
 /// 脚本注册的设备：下发回调 + 把数据中心下行通道转发给引擎的任务
 pub struct VDevEntry {
@@ -97,6 +94,15 @@ fn lua_to_val(value: Value, ty: Option<&str>) -> mlua::Result<Val> {
         Some("i16") => Ok(Val::I16(ranged(-32768.0, 32767.0)? as i16)),
         Some("u32") => Ok(Val::U32(ranged(0.0, u32::MAX as f64)? as u32)),
         Some("i32") => Ok(Val::I32(ranged(i32::MIN as f64, i32::MAX as f64)? as i32)),
+        // 整数输入保持 64 位精度；小数或越界仍按 f64 量程检查
+        Some("i64") => Ok(match value {
+            Value::Integer(n) => Val::I64(n),
+            _ => Val::I64(ranged(i64::MIN as f64, i64::MAX as f64)? as i64),
+        }),
+        Some("u64") => Ok(match value {
+            Value::Integer(n) if n >= 0 => Val::U64(n as u64),
+            _ => Val::U64(ranged(0.0, u64::MAX as f64)? as u64),
+        }),
         Some("f64") | Some("f32") => Ok(Val::F64(num)),
         Some(other) => Err(mlua::Error::runtime(format!("不支持的点位类型 {other}"))),
     }
@@ -108,18 +114,21 @@ fn table_to_point(t: &Table) -> mlua::Result<DataPoint> {
     let name: Option<String> = t.get("name")?;
     let unit: Option<String> = t.get("unit")?;
     let ty: Option<String> = t.get("type")?;
+    let quality: Option<String> = t.get("quality")?;
+    let quality = match quality.as_deref() {
+        None => Quality::Good,
+        Some(s) => Quality::parse(s).ok_or_else(|| {
+            mlua::Error::runtime(format!(
+                "不支持的 quality {s}，可选 good/out_of_range/invalid/no_comm"
+            ))
+        })?,
+    };
     let value = lua_to_val(t.get("value")?, ty.as_deref())?;
-    Ok(DataPoint {
-        id,
-        key: Arc::from(key.as_str()),
-        name: Arc::from(name.as_deref().unwrap_or(&key)),
-        value,
-        translator: None,
-        bits: None,
-        words: None,
+    let meta = PointMeta {
         unit: unit.map(Arc::from),
-        level: None,
-    })
+        ..PointMeta::new(key.as_str(), name.as_deref().unwrap_or(&key))
+    };
+    Ok(DataPoint::new(id, value, meta.into_shared()).with_quality(quality))
 }
 
 #[derive(Clone)]
@@ -131,7 +140,8 @@ struct VDevHandle {
 impl UserData for VDevHandle {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         // dev:ingest({ {id=1, key="temp", name="温度", value=23.5, unit="℃", type="i16"}, ... })
-        // type 可选：u8/i8/u16/i16/u32/i32/f64；缺省时整数按 i32、小数按 f64、boolean 按 u8
+        // type 可选：u8/i8/u16/i16/u32/i32/i64/u64/f64；缺省时整数按 i32、小数按 f64、boolean 按 u8
+        // quality 可选：good(默认)/out_of_range/invalid/no_comm
         methods.add_method("ingest", |_, this, points: Table| {
             let points = points
                 .sequence_values::<Table>()
@@ -143,20 +153,7 @@ impl UserData for VDevHandle {
 
         // dev:set_comm(true)  有通讯；dev:set_comm(false) 通讯故障。与内置设备的 communicationStatus 点一致
         methods.add_method("set_comm", |_, this, online: bool| {
-            data_center().ingest(
-                &this.id,
-                vec![DataPoint {
-                    id: COMM_STATUS_ID,
-                    key: "communicationStatus".into(),
-                    name: "通讯状态".into(),
-                    value: Val::U8(!online as u8),
-                    translator: None,
-                    bits: None,
-                    words: None,
-                    unit: None,
-                    level: None,
-                }],
-            );
+            data_center().ingest(&this.id, vec![DataPoint::comm_status(!online)]);
             Ok(())
         });
 

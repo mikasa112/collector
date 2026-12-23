@@ -730,15 +730,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "collector-derive"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "collector-dlt645"
 version = "0.1.0"
 dependencies = [

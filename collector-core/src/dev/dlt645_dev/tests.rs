@@ -26,6 +26,7 @@ fn addr(s: &str) -> MeterAddress {
 fn point(id: PointId, key: &'static str, address: Option<&str>, di: u32) -> Dlt645Config {
     let di = DataIdentifier::from_u32(di);
     Dlt645Config {
+        meta: Default::default(),
         id,
         key: key.into(),
         name: key.into(),

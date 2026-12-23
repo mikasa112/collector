@@ -15,7 +15,7 @@ use tokio::{
 
 use super::*;
 use crate::config::north_iec104_conf::ServerPointKind;
-use crate::core::point::{DataPoint, PointRef, Val};
+use crate::core::point::{DataPoint, PointMeta, PointRef, Val};
 
 const DEV: &str = "iec104-north-it";
 const COT_SPONTANEOUS: u32 = 3;
@@ -46,17 +46,7 @@ fn cfg(ca: i32, ioa: i32, kind: ServerPointKind, point_id: PointId) -> NorthIec1
 }
 
 fn dp(id: PointId, value: Val) -> DataPoint {
-    DataPoint {
-        id,
-        key: "k".into(),
-        name: "n".into(),
-        value,
-        translator: None,
-        bits: None,
-        words: None,
-        unit: None,
-        level: None,
-    }
+    DataPoint::new(id, value, PointMeta::new("k", "n").into_shared())
 }
 
 async fn wait_until(what: &str, mut f: impl FnMut() -> bool) {

@@ -13,6 +13,9 @@ use tokio::sync::mpsc;
 /// 将 Val 转为 Lua 值
 pub(super) fn val_to_lua(lua: &Lua, val: &Val) -> mlua::Result<Value> {
     match val {
+        Val::Bool(v) => Ok(Value::Boolean(*v)),
+        Val::I64(v) => Ok(Value::Integer(*v)),
+        Val::U64(v) => Ok(i64::try_from(*v).map_or(Value::Number(*v as f64), Value::Integer)),
         Val::U8(v) => Ok(Value::Number(*v as f64)),
         Val::I8(v) => Ok(Value::Number(*v as f64)),
         Val::I16(v) => Ok(Value::Number(*v as f64)),
@@ -57,6 +60,7 @@ fn val_as_u16(val: &Val) -> Option<u16> {
 }
 
 fn append_status_and_faults(lua: &Lua, t: &Table, point: &DataPoint) -> mlua::Result<()> {
+    t.set("quality", point.quality.as_str())?;
     if let Some(ref status_words) = point.words
         && let Some(raw) = val_as_u16(&point.value)
         && let Some(sw) = status_words.0.get(&raw)

@@ -198,6 +198,7 @@ mod tests {
 
     fn cfg(kind: PointKind, scale: f64, offset: f64) -> Iec61850Config {
         Iec61850Config {
+            meta: Default::default(),
             id: 1,
             key: "k".into(),
             name: "n".into(),

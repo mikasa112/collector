@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use crate::{
     config::{optional_shared_str, required_f64, required_hex, required_shared_str},
-    core::point::{Bits, DataPoint, PointId, Translator, Val, WarnLevel, Words},
+    core::point::{
+        Bits, DataPoint, MetaCache, PointId, PointMeta, Translator, Val, WarnLevel, Words,
+    },
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -14,7 +16,7 @@ pub enum Dlt645ConfigsError {
 }
 
 /// 设备通讯状态点占用的 id，点表不可使用。
-pub const COMM_STATUS_ID: PointId = 0xFFFF;
+pub use crate::core::point::COMM_STATUS_ID;
 
 pub type Dlt645Configs = Vec<Dlt645Config>;
 
@@ -45,6 +47,8 @@ pub struct Dlt645Config {
     pub status_words: Option<Arc<Words>>,
     pub warn_bits: Option<Arc<Bits>>,
     pub level: Option<WarnLevel>,
+    /// 点位元数据缓存，采集时只克隆指针。
+    pub meta: MetaCache,
 }
 
 impl Dlt645Config {
@@ -54,17 +58,15 @@ impl Dlt645Config {
     }
 
     pub fn to_data_point(&self, value: Val) -> DataPoint {
-        DataPoint {
-            id: self.id,
-            key: self.key.clone(),
-            name: self.name.clone(),
-            value,
+        let meta = self.meta.get_or_build(|| PointMeta {
             translator: self.trans.clone(),
             bits: self.warn_bits.clone(),
             words: self.status_words.clone(),
             unit: self.unit.clone(),
             level: self.level,
-        }
+            ..PointMeta::new(self.key.clone(), self.name.clone())
+        });
+        DataPoint::new(self.id, value, meta)
     }
 
     fn build(row: &[Data]) -> Result<Self, anyhow::Error> {
@@ -103,6 +105,7 @@ impl Dlt645Config {
             .map(|v| WarnLevel::from(v as u8))
             .filter(|lvl| *lvl != WarnLevel::None);
         Ok(Self {
+            meta: Default::default(),
             id,
             key,
             name,

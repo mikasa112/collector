@@ -42,20 +42,7 @@ struct ExtSignalState {
 impl CanRunner {
     /// 上报通讯故障位：false = 有通讯，true = 无通讯。
     fn set_comm_fault(&self, fault: bool) {
-        data_center().ingest(
-            &self.id,
-            vec![DataPoint {
-                id: 0xFFFF,
-                name: "通讯状态".into(),
-                value: Val::U8(fault as u8),
-                key: "communicationStatus".into(),
-                translator: None,
-                bits: None,
-                words: None,
-                unit: None,
-                level: None,
-            }],
-        );
+        data_center().ingest(&self.id, vec![DataPoint::comm_status(fault)]);
     }
 
     fn stop_requested(stop_rx: &watch::Receiver<bool>) -> bool {
@@ -379,17 +366,13 @@ fn decode_signal(cfg: &CanSignalConfig, data: &[u8]) -> Option<DataPoint> {
     if cfg.invalid_val.is_some_and(|invalid| invalid == raw) {
         return None;
     }
-    Some(DataPoint {
-        id: cfg.id,
-        name: cfg.name.clone(),
-        value: decode_value(raw, cfg.bit_len, cfg.data_type, cfg.scale, cfg.offset),
-        key: cfg.key.clone(),
-        translator: cfg.trans.clone(),
-        bits: cfg.enum_bits.clone(),
-        words: cfg.enum_values.clone(),
-        unit: cfg.unit.clone(),
-        level: None,
-    })
+    Some(cfg.to_data_point(decode_value(
+        raw,
+        cfg.bit_len,
+        cfg.data_type,
+        cfg.scale,
+        cfg.offset,
+    )))
 }
 
 fn decode_ext_signal(
@@ -423,10 +406,8 @@ fn decode_ext_signal(
         return None;
     }
 
-    Some(DataPoint {
-        id: cfg.id,
-        name: cfg.name.clone(),
-        value: Val::List(
+    Some(
+        cfg.to_data_point(Val::List(
             state
                 .values
                 .iter()
@@ -436,14 +417,8 @@ fn decode_ext_signal(
                         .expect("ext signal cache should be fully populated before publishing")
                 })
                 .collect(),
-        ),
-        key: cfg.key.clone(),
-        translator: cfg.trans.clone(),
-        bits: None,
-        words: None,
-        unit: None,
-        level: None,
-    })
+        )),
+    )
 }
 
 fn decode_ext_segment_into(
@@ -642,6 +617,7 @@ mod tests {
             },
             signals: vec![
                 CanSignal::Normal(CanSignalConfig {
+                    meta: Default::default(),
                     id: 10,
                     name: "speed".into(),
                     frame_id: 0x100,
@@ -661,6 +637,7 @@ mod tests {
                     enum_bits: None,
                 }),
                 CanSignal::Ext(CanSignalExtConfig {
+                    meta: Default::default(),
                     id: 11,
                     name: "cells".into(),
                     poly_name: "cells".into(),
@@ -691,6 +668,7 @@ mod tests {
     #[test]
     fn decode_ext_signal_uses_frame_offset_for_later_frames() {
         let cfg = CanSignalExtConfig {
+            meta: Default::default(),
             id: 11,
             name: "cells".into(),
             poly_name: "cells".into(),
@@ -733,6 +711,7 @@ mod tests {
     #[test]
     fn decode_ext_signal_resets_cache_when_new_cycle_starts() {
         let cfg = CanSignalExtConfig {
+            meta: Default::default(),
             id: 11,
             name: "cells".into(),
             poly_name: "cells".into(),

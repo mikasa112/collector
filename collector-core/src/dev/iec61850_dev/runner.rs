@@ -8,8 +8,8 @@ use tokio::time;
 use tracing::{debug, info, warn};
 
 use crate::center::data_center;
-use crate::config::iec61850_conf::{COMM_STATUS_ID, Iec61850Configs};
-use crate::core::point::{DataPoint, DownDataPoint, Val};
+use crate::config::iec61850_conf::Iec61850Configs;
+use crate::core::point::{DataPoint, DownDataPoint};
 use crate::dev::dev_config::Iec61850DeviceConfig;
 use crate::dev::{LifecycleState, state::SharedState};
 
@@ -54,20 +54,7 @@ async fn run_blocking<T: Send + 'static>(
 impl Iec61850Runner {
     /// 上报通讯故障位：false = 有通讯，true = 无通讯。
     fn set_comm_fault(&self, fault: bool) {
-        data_center().ingest(
-            &self.id,
-            vec![DataPoint {
-                id: COMM_STATUS_ID,
-                name: "通讯状态".into(),
-                value: Val::U8(fault as u8),
-                key: "communicationStatus".into(),
-                translator: None,
-                bits: None,
-                words: None,
-                unit: None,
-                level: None,
-            }],
-        );
+        data_center().ingest(&self.id, vec![DataPoint::comm_status(fault)]);
     }
 
     fn stop_requested(stop_rx: &watch::Receiver<bool>) -> bool {

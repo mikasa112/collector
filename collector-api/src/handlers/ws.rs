@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use collector_core::{
     center::data_center,
-    core::point::{DataPoint, Val, Words},
+    core::point::{DataPoint, Quality, Val, Words},
 };
 use salvo::{
     Request, Response, handler,
@@ -49,6 +49,13 @@ struct Point<'a> {
     words: Option<&'a Words>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unit: Option<&'a str>,
+    /// 仅在非 Good 时输出，正常点位的 JSON 与此前一致。
+    #[serde(skip_serializing_if = "is_good")]
+    quality: Quality,
+}
+
+fn is_good(quality: &Quality) -> bool {
+    quality.is_good()
 }
 
 impl<'a> Point<'a> {
@@ -67,6 +74,7 @@ impl<'a> Point<'a> {
             value: &data_point.value,
             words: data_point.words.as_deref(),
             unit: data_point.unit.as_deref(),
+            quality: data_point.quality,
         }
     }
 }
@@ -76,24 +84,20 @@ const PUSH_THROTTLE: Duration = Duration::from_millis(500);
 #[cfg(test)]
 mod metadata_tests {
     use super::*;
-    use collector_core::core::point::Translator;
+    use collector_core::core::point::{PointMeta, Translator};
     use std::sync::Arc;
 
     #[test]
     fn shared_metadata_preserves_websocket_json() {
-        let point = DataPoint {
-            id: 1,
-            key: "voltage".into(),
-            name: "电压".into(),
-            value: Val::U16(230),
+        let meta = PointMeta {
             translator: Some(Arc::new(Translator {
                 en: "Voltage".into(),
             })),
-            bits: None,
             words: Some(Arc::new(Words::try_from("0 停止|Stop").unwrap())),
             unit: Some("V".into()),
-            level: None,
+            ..PointMeta::new("voltage", "电压")
         };
+        let point = DataPoint::new(1, Val::U16(230), meta.into_shared());
         for (lang, name) in [(DevQueryLang::Zh, "电压"), (DevQueryLang::En, "Voltage")] {
             let json = serde_json::to_value(Point::from_data_point(&point, lang)).unwrap();
             assert_eq!(

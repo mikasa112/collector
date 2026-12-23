@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use collector_api::ApiApp;
 use collector_core::center::data_center;
-use collector_core::core::point::{DataPoint, Val, Word, Words};
+use collector_core::core::point::{DataPoint, PointMeta, Val, Word, Words};
 use collector_core::shutdown::ShutdownManager;
 
 fn main() {
@@ -29,28 +29,24 @@ fn main() {
         data_center().ingest(
             "demo",
             vec![
-                DataPoint {
-                    id: 1,
-                    key: "run_state".into(),
-                    name: "运行状态".into(),
-                    value: Val::U8(1),
-                    translator: None,
-                    bits: None,
-                    words: Some(words.clone()),
-                    unit: None,
-                    level: None,
-                },
-                DataPoint {
-                    id: 2,
-                    key: "voltage".into(),
-                    name: "电压".into(),
-                    value: Val::F64(398.5),
-                    translator: None,
-                    bits: None,
-                    words: None,
-                    unit: Some("V".into()),
-                    level: None,
-                },
+                DataPoint::new(
+                    1,
+                    Val::U8(1),
+                    PointMeta {
+                        words: Some(words.clone()),
+                        ..PointMeta::new("run_state", "运行状态")
+                    }
+                    .into_shared(),
+                ),
+                DataPoint::new(
+                    2,
+                    Val::F64(398.5),
+                    PointMeta {
+                        unit: Some("V".into()),
+                        ..PointMeta::new("voltage", "电压")
+                    }
+                    .into_shared(),
+                ),
             ],
         );
 

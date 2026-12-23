@@ -10,8 +10,8 @@ use tokio_serial::{DataBits, Parity, SerialStream, StopBits};
 use tracing::{error, warn};
 
 use crate::center::data_center;
-use crate::config::dlt645_conf::{COMM_STATUS_ID, Dlt645Config, Dlt645Configs};
-use crate::core::point::{DataPoint, Val};
+use crate::config::dlt645_conf::{Dlt645Config, Dlt645Configs};
+use crate::core::point::DataPoint;
 use crate::dev::dev_config::Dlt645DeviceConfig;
 use crate::dev::{LifecycleState, state::SharedState};
 
@@ -138,20 +138,7 @@ async fn wait_stop(rx: &mut watch::Receiver<bool>) {
 impl Dlt645Runner {
     /// 上报通讯故障位：false = 有通讯，true = 无通讯。
     fn set_comm_fault(&self, fault: bool) {
-        data_center().ingest(
-            &self.id,
-            vec![DataPoint {
-                id: COMM_STATUS_ID,
-                name: "通讯状态".into(),
-                value: Val::U8(fault as u8),
-                key: "communicationStatus".into(),
-                translator: None,
-                bits: None,
-                words: None,
-                unit: None,
-                level: None,
-            }],
-        );
+        data_center().ingest(&self.id, vec![DataPoint::comm_status(fault)]);
     }
 
     fn open(&self) -> io::Result<SerialStream> {

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::{
     config::{optional_shared_str, required_f64, required_shared_str},
-    core::point::{DataPoint, Translator, Val},
+    core::point::{DataPoint, MetaCache, PointMeta, Translator, Val},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -46,21 +46,17 @@ pub struct GpioConfig {
     pub name: Option<Arc<str>>,
     pub enable: bool,
     pub trans: Option<Arc<Translator>>,
+    /// 点位元数据缓存，采集时只克隆指针。
+    pub meta: MetaCache,
 }
 
 impl GpioConfig {
     pub fn to_data_point(&self, value: u8) -> DataPoint {
-        DataPoint {
-            id: self.id,
-            key: self.key.clone(),
-            name: self.name.clone().unwrap_or_default(),
-            value: Val::U8(value),
+        let meta = self.meta.get_or_build(|| PointMeta {
             translator: self.trans.clone(),
-            bits: None,
-            words: None,
-            unit: None,
-            level: None,
-        }
+            ..PointMeta::new(self.key.clone(), self.name.clone().unwrap_or_default())
+        });
+        DataPoint::new(self.id, Val::U8(value), meta)
     }
 }
 
@@ -106,6 +102,7 @@ impl GpioConfig {
             .and_then(|str| Translator::try_from(str).ok());
         let trans = trans.map(Arc::new);
         Ok(Self {
+            meta: Default::default(),
             id,
             key,
             gpio,

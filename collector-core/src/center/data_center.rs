@@ -4,6 +4,7 @@
 //! 点值或元数据变化时使快照失效，仅有订阅者时立即重建并通知。
 
 use std::sync::Arc;
+use std::time::{Instant, SystemTime};
 
 use ahash::AHashMap;
 use dashmap::{DashMap, mapref::entry::Entry};
@@ -12,7 +13,7 @@ use tokio::sync::watch;
 
 use crate::{
     center::{DataCenterError, DownlinkSender},
-    core::point::{DataPoint, DownDataPoint, PointId},
+    core::point::{COMM_STATUS_ID, DataPoint, DownDataPoint, PointId, Quality},
 };
 
 pub struct DataCenter {
@@ -39,13 +40,35 @@ impl DataCenter {
         self.devices.iter().map(|it| it.key().clone()).collect()
     }
 
-    /// 合并点位；相同值和元数据不会触发通知，空批次仍会注册设备缓存。
+    /// 合并点位；相同值和元数据不会触发值变化通知，空批次仍会注册设备缓存。
+    ///
+    /// 含有业务点位（非通讯状态点）的批次，无论值是否变化，都会刷新采集时间并通知
+    /// [`Self::subscribe_ingest`] 的订阅者。仅含通讯状态点的批次不算采集：链路故障时
+    /// 采集器会反复写入该点，不能让它把过期数据刷成新数据。
     pub fn ingest(&self, dev_id: &str, points: Vec<DataPoint>) {
         let device = self.get_or_create_device(dev_id);
         let mut cache = device.write();
+        if points.iter().any(|p| p.id != COMM_STATUS_ID) {
+            let now = Instant::now();
+            cache.last_ingest = Some(now);
+            if let Some(tx) = &cache.ingest_tx {
+                tx.send_replace(Some(now));
+            }
+        }
+        let stamp = SystemTime::now();
         let mut changed = false;
-        for point in points {
+        for mut point in points {
+            point.ts.get_or_insert(stamp);
+            point.apply_range();
             changed |= cache.update(point);
+        }
+        // 通讯中断：整台设备的点位降为 NoComm，保留中断前的值。恢复后的新采样质量为 Good，会自然覆盖。
+        if cache
+            .latest_by_id
+            .get(&COMM_STATUS_ID)
+            .is_some_and(|p| p.value.as_bool().unwrap_or(false))
+        {
+            changed |= cache.mark_quality(Quality::NoComm);
         }
         if !changed {
             return;
@@ -159,6 +182,24 @@ impl DataCenter {
         device.write().snapshot()
     }
 
+    /// 设备最近一次采集（含业务点位的 ingest）的时间；从未采集过返回 None。
+    pub fn last_ingest(&self, dev_id: &str) -> Option<Instant> {
+        self.devices.get(dev_id)?.read().last_ingest
+    }
+
+    /// 订阅采集事件：每次含业务点位的 ingest 都会通知，即使值没有变化。
+    /// 与 [`Self::subscribe`] 相互独立，不影响值变化订阅者。不存在的设备返回 None。
+    pub fn subscribe_ingest(&self, dev_id: &str) -> Option<watch::Receiver<Option<Instant>>> {
+        let device = self.devices.get(dev_id)?;
+        let mut cache = device.write();
+        if let Some(tx) = &cache.ingest_tx {
+            return Some(tx.subscribe());
+        }
+        let (tx, rx) = watch::channel(cache.last_ingest);
+        cache.ingest_tx = Some(tx);
+        Some(rx)
+    }
+
     /// 订阅当前快照及后续变化；不存在的设备返回 None。
     pub fn subscribe(&self, dev_id: &str) -> Option<watch::Receiver<Arc<[DataPoint]>>> {
         let device = self.devices.get(dev_id)?;
@@ -179,11 +220,17 @@ struct DeviceCache {
     /// None 表示快照尚未构建或已失效。
     snapshot: Option<Arc<[DataPoint]>>,
     update_tx: Option<watch::Sender<Arc<[DataPoint]>>>,
+    last_ingest: Option<Instant>,
+    ingest_tx: Option<watch::Sender<Option<Instant>>>,
 }
 
 impl DeviceCache {
     fn update(&mut self, point: DataPoint) -> bool {
-        if self.latest_by_id.get(&point.id) == Some(&point) {
+        if self
+            .latest_by_id
+            .get(&point.id)
+            .is_some_and(|old| point.is_redundant_of(old))
+        {
             return false;
         }
         if let Some(old) = self.latest_by_id.get(&point.id)
@@ -194,6 +241,18 @@ impl DeviceCache {
         self.by_key.insert(point.key.clone(), point.id);
         self.latest_by_id.insert(point.id, point);
         true
+    }
+
+    /// 把除通讯状态点外的所有点位质量置为 `quality`，返回是否有变化。
+    fn mark_quality(&mut self, quality: Quality) -> bool {
+        let mut changed = false;
+        for point in self.latest_by_id.values_mut() {
+            if point.id != COMM_STATUS_ID && point.quality != quality {
+                point.quality = quality;
+                changed = true;
+            }
+        }
+        changed
     }
 
     fn snapshot(&mut self) -> Arc<[DataPoint]> {
@@ -214,36 +273,41 @@ mod tests {
     use super::DataCenter;
     use crate::{
         center::DataCenterError,
-        core::point::{DataPoint, DownDataPoint, Val},
+        core::point::{DataPoint, DownDataPoint, PointMeta, Quality, Val},
     };
 
+    fn named(id: u32, value: u8, key: &str, name: &str) -> DataPoint {
+        DataPoint::new(id, Val::U8(value), PointMeta::new(key, name).into_shared())
+    }
+
     fn point(id: u32, value: u8) -> DataPoint {
+        named(id, value, "p", "p")
+    }
+
+    fn with_unit(point: DataPoint, unit: &str) -> DataPoint {
+        let meta = PointMeta {
+            unit: Some(unit.into()),
+            ..(*point.meta).clone()
+        };
         DataPoint {
-            id,
-            name: "p".into(),
-            value: Val::U8(value),
-            key: "p".into(),
-            translator: None,
-            bits: None,
-            words: None,
-            unit: None,
-            level: None,
+            meta: meta.into_shared(),
+            ..point
         }
+    }
+
+    fn with_meta(id: u32, value: f64, meta: PointMeta) -> DataPoint {
+        DataPoint::new(id, Val::F64(value), meta.into_shared())
     }
 
     #[test]
     fn replacing_metadata_releases_old_indexes_after_snapshot_is_dropped() {
         let center = DataCenter::new(1);
-        let mut original = point(1, 1);
-        original.key = "old-key".into();
-        original.name = "old-name".into();
+        let original = named(1, 1, "old-key", "old-name");
         let old_key = Arc::downgrade(&original.key);
         let old_name = Arc::downgrade(&original.name);
         center.ingest("metadata-test", vec![original]);
         let snapshot = center.read_all("metadata-test");
-        let mut replacement = point(1, 1); // 值不变，仅更新元数据
-        replacement.key = "new-key".into();
-        replacement.name = "new-name".into();
+        let replacement = named(1, 1, "new-key", "new-name"); // 值不变，仅更新元数据
         center.ingest("metadata-test", vec![replacement]);
         let current = center.read_all("metadata-test");
         assert_eq!(current[0].key.as_ref(), "new-key");
@@ -256,6 +320,126 @@ mod tests {
         drop(snapshot);
         assert!(old_key.upgrade().is_none());
         assert!(old_name.upgrade().is_none());
+    }
+
+    #[test]
+    fn ingest_time_refreshes_even_when_value_is_unchanged() {
+        let center = DataCenter::new(1);
+        assert!(center.last_ingest("dev").is_none());
+        center.ingest("dev", vec![point(1, 1)]);
+        let first = center.last_ingest("dev").unwrap();
+        let mut rx = center.subscribe_ingest("dev").unwrap();
+        let value_rx = center.subscribe("dev").unwrap();
+        assert_eq!(*rx.borrow_and_update(), Some(first));
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        center.ingest("dev", vec![point(1, 1)]); // 值不变
+        assert!(rx.has_changed().unwrap());
+        assert!(!value_rx.has_changed().unwrap());
+        assert!(center.last_ingest("dev").unwrap() > first);
+    }
+
+    #[test]
+    fn comm_status_and_empty_batches_do_not_count_as_collection() {
+        let center = DataCenter::new(1);
+        center.ingest("dev", vec![]);
+        assert!(center.last_ingest("dev").is_none());
+        center.ingest("dev", vec![point(crate::core::point::COMM_STATUS_ID, 1)]);
+        assert!(center.last_ingest("dev").is_none());
+        center.ingest(
+            "dev",
+            vec![point(crate::core::point::COMM_STATUS_ID, 1), point(1, 1)],
+        );
+        assert!(center.last_ingest("dev").is_some());
+        assert!(center.subscribe_ingest("missing").is_none());
+    }
+
+    #[test]
+    fn ingest_stamps_missing_time_and_keeps_it_when_unchanged() {
+        let center = DataCenter::new(1);
+        center.ingest("dev", vec![point(1, 1)]);
+        let first = center.read("dev", 1).unwrap().ts.expect("ingest stamps ts");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        center.ingest("dev", vec![point(1, 1)]);
+        assert_eq!(center.read("dev", 1).unwrap().ts, Some(first));
+        center.ingest("dev", vec![point(1, 2)]);
+        assert!(center.read("dev", 1).unwrap().ts.unwrap() > first);
+        let source = first - std::time::Duration::from_secs(60);
+        center.ingest("dev", vec![point(2, 1).with_ts(source)]);
+        assert_eq!(center.read("dev", 2).unwrap().ts, Some(source));
+    }
+
+    #[test]
+    fn deadband_suppresses_small_changes_but_not_quality_changes() {
+        let meta = PointMeta {
+            deadband: Some(0.5),
+            ..PointMeta::new("v", "v")
+        };
+        let center = DataCenter::new(1);
+        center.ingest("dev", vec![with_meta(1, 10.0, meta.clone())]);
+        let mut rx = center.subscribe("dev").unwrap();
+        center.ingest("dev", vec![with_meta(1, 10.4, meta.clone())]);
+        assert!(!rx.has_changed().unwrap());
+        assert_eq!(center.read("dev", 1).unwrap().value, Val::F64(10.0));
+        center.ingest("dev", vec![with_meta(1, 10.6, meta.clone())]);
+        assert!(rx.has_changed().unwrap());
+        rx.borrow_and_update();
+        center.ingest(
+            "dev",
+            vec![with_meta(1, 10.6, meta).with_quality(Quality::Invalid)],
+        );
+        assert!(rx.has_changed().unwrap());
+    }
+
+    #[test]
+    fn out_of_range_values_are_flagged_but_kept() {
+        let meta = PointMeta {
+            range: Some((0.0, 100.0)),
+            ..PointMeta::new("t", "t")
+        };
+        let center = DataCenter::new(1);
+        center.ingest("dev", vec![with_meta(1, 120.0, meta.clone())]);
+        let p = center.read("dev", 1).unwrap();
+        assert_eq!(
+            (p.value.clone(), p.quality),
+            (Val::F64(120.0), Quality::OutOfRange)
+        );
+        center.ingest("dev", vec![with_meta(1, 50.0, meta)]);
+        assert_eq!(center.read("dev", 1).unwrap().quality, Quality::Good);
+    }
+
+    #[test]
+    fn comm_fault_marks_every_point_no_comm_and_new_samples_recover() {
+        let center = DataCenter::new(1);
+        center.ingest(
+            "dev",
+            vec![point(1, 7), point(2, 8), DataPoint::comm_status(false)],
+        );
+        let mut rx = center.subscribe("dev").unwrap();
+        center.ingest("dev", vec![DataPoint::comm_status(true)]);
+        assert!(rx.has_changed().unwrap());
+        for id in [1, 2] {
+            let p = center.read("dev", id).unwrap();
+            assert_eq!(
+                (p.value.clone(), p.quality),
+                (Val::U8(p.value.as_u32().unwrap() as u8), Quality::NoComm)
+            );
+        }
+        assert!(
+            center
+                .read("dev", crate::core::point::COMM_STATUS_ID)
+                .unwrap()
+                .quality
+                .is_good()
+        );
+        // 重复上报故障不再产生变化通知
+        rx.borrow_and_update();
+        center.ingest("dev", vec![DataPoint::comm_status(true)]);
+        assert!(!rx.has_changed().unwrap());
+        // 恢复：同值的新采样也会把质量恢复为 Good
+        center.ingest("dev", vec![DataPoint::comm_status(false), point(1, 7)]);
+        assert_eq!(center.read("dev", 1).unwrap().quality, Quality::Good);
+        assert_eq!(center.read("dev", 2).unwrap().quality, Quality::NoComm);
     }
 
     #[test]
@@ -350,8 +534,7 @@ mod tests {
         center.ingest("dev", vec![point(1, 1)]);
         assert!(!rx.has_changed().unwrap());
 
-        let mut updated = point(1, 1);
-        updated.unit = Some("V".into());
+        let updated = with_unit(point(1, 1), "V");
         center.ingest("dev", vec![updated]);
         assert!(rx.has_changed().unwrap());
         let snapshot = rx.borrow_and_update().clone();
@@ -410,8 +593,7 @@ mod tests {
     fn renaming_point_does_not_remove_another_points_key() {
         let center = DataCenter::new(1);
         center.ingest("dev", vec![point(1, 1), point(2, 2)]);
-        let mut renamed = point(1, 3);
-        renamed.key = "new".into();
+        let renamed = named(1, 3, "new", "p");
         center.ingest("dev", vec![renamed]);
         assert_eq!(center.read_by_key("dev", "p").unwrap().id, 2);
         assert_eq!(center.read_by_key("dev", "new").unwrap().id, 1);
