@@ -164,6 +164,8 @@ pub struct UnitPoints {
     pub p_max_dis: Option<Binding>,
     pub p_max_chg: Option<Binding>,
     pub soc: Option<Binding>,
+    /// SOH（%），可选；SOH 均衡与站 SOH 使用。
+    pub soh: Option<Binding>,
     /// 非 0 表示设备故障。
     pub fault: Option<Binding>,
     /// 非 0 表示运行中，缺省则不上报运行状态。
@@ -407,6 +409,7 @@ fn check_unit(errors: &mut Vec<String>, ctx: &str, unit: &UnitConfig) {
     }
     for (name, binding) in [
         ("soc", &p.soc),
+        ("soh", &p.soh),
         ("run_state", &p.run_state),
         ("estop_cmd", &p.estop_cmd),
         ("reset_cmd", &p.reset_cmd),

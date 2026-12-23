@@ -3,6 +3,7 @@
 //! 依赖方向：本 crate 依赖 `collector-core`，反向不成立。当前阶段（P1）只读：
 //! 采样设备数据、汇聚站状态并发布 `emu` 虚拟设备，不向任何设备下发。
 
+pub mod allocate;
 pub mod command;
 pub mod config;
 pub mod controller;

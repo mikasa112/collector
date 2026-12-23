@@ -32,6 +32,7 @@ pub enum UnitField {
     /// 1 运行中，0 未运行；未配置运行状态点时为不可用
     Running = 7,
     LinkMeanMs = 8,
+    Soh = 10,
     PAlloc = 15,
     QAlloc = 16,
 }
@@ -90,6 +91,9 @@ impl EmuTable {
         );
         t.add(1301, "station.soc", "SOC", Some("%"), &zero_f, |s| {
             f(s.totals.soc)
+        });
+        t.add(1302, "station.soh", "SOH", Some("%"), &zero_f, |s| {
+            f(s.totals.soh)
         });
         t.add(
             1202,
@@ -320,6 +324,14 @@ impl EmuTable {
                 None,
                 &zero_b,
                 |u| u.running.and_then(flag),
+            );
+            unit_slot(
+                UnitField::Soh,
+                "soh",
+                name("SOH"),
+                Some("%"),
+                &zero_f,
+                |u| u.soh.map(Val::F64),
             );
             unit_slot(
                 UnitField::PAlloc,

@@ -39,6 +39,7 @@ pub struct UnitState {
     pub p: Option<f64>,
     pub q: Option<f64>,
     pub soc: Option<f64>,
+    pub soh: Option<f64>,
     pub p_max_dis: Option<f64>,
     pub p_max_chg: Option<f64>,
     /// 本周期分配给该单元的有功设定（kW），不可控/离线时为 0。
@@ -84,6 +85,8 @@ pub struct Totals {
     pub q: Option<f64>,
     /// SOC：所有单元都配置了 `e_rated_kwh` 时按额定能量加权，否则算术平均。
     pub soc: Option<f64>,
+    /// SOH：加权规则同 SOC。
+    pub soh: Option<f64>,
     pub p_max_dis: Option<f64>,
     pub p_max_chg: Option<f64>,
 }
@@ -428,8 +431,9 @@ impl Default for ControlState {
             // 实际初值由 Controller::new 设为全部单元额定功率之和（1 秒内可到满功率）。
             power_ramp: 0.0,
             soc_balance_deadband: 5.0,
-            trickle_chg_soc: 98.0,
-            trickle_dis_soc: 5.0,
+            // 涓流阈值必须落在 SOC 上下限之内才有效（默认上下限 10/90）。
+            trickle_chg_soc: 80.0,
+            trickle_dis_soc: 20.0,
             auto_strategy: 0,
             demand_limit: 0.0,
             antireflux_limit: 0.0,

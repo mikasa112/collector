@@ -2,13 +2,13 @@
 //!
 //! 控制器是纯状态机，时间由测试传入；运行时测试走真实的 `CommandService` 与 DataCenter。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use collector_control::command::{WritePoint, check_permission, check_value};
 use collector_control::config::ControlConfig;
-use collector_control::controller::{Controller, Dispatch, DispatchResult, pf_to_q, split};
+use collector_control::controller::{Controller, DispatchResult, pf_to_q};
 use collector_control::input::Sampler;
 use collector_control::model::{
     Authority, CmdStatus, ControlMode, RunState, StationState, cmd_error, protect_code,
@@ -16,164 +16,12 @@ use collector_control::model::{
 use collector_core::center::DataCenter;
 use collector_core::command::{AdmissionPolicy, Command, CommandError, CommandService, Origin};
 use collector_core::core::point::{DataPoint, DownDataPoint, PointMeta, PointRef, Val};
-use serde_json::{Value, json};
+use serde_json::json;
 
-fn unit_json(id: &str, device: &str) -> Value {
-    json!({
-        "id": id, "kind": "pcs", "device": device,
-        "capabilities": {"p_ctrl": true, "q_ctrl": true, "charge": true,
-                         "discharge": true, "start_stop": true},
-        "points": {
-            "p_actual": "p", "q_actual": "q", "p_set": {"key": "pset", "scale": 0.1},
-            "q_set": "qset", "fault": "fault", "p_max_dis": "pmd", "p_max_chg": "pmc",
-            "soc": "soc", "run_state": "run", "run_cmd": "start", "stop_cmd": "stop",
-            "reset_cmd": "reset"
-        },
-        "p_rated_kw": 100.0, "s_rated_kva": 100.0, "sign_confirmed": true
-    })
-}
-
-fn config_with(units: Vec<Value>, extra: Value) -> ControlConfig {
-    let mut j = json!({
-        "version": 1, "sample_interval_ms": 50, "stale_after_ms": 1000,
-        "confirm_timeout_ms": 1000, "run_timeout_ms": 2000,
-        "safe_zero_timeout_ms": 5000, "remote_setpoint_timeout_ms": 3000,
-        "units": units
-    });
-    for (k, v) in extra.as_object().unwrap() {
-        j[k] = v.clone();
-    }
-    serde_json::from_value(j).unwrap()
-}
-
-fn config(n: usize) -> ControlConfig {
-    let units = (1..=n)
-        .map(|i| unit_json(&format!("u{i}"), &format!("d{i}")))
-        .collect();
-    config_with(units, json!({}))
-}
-
-/// 设备模拟：每个设备一组点位，值可修改；pset 下发后可模拟 PCS 跟随。
-struct Sim {
-    center: DataCenter,
-    ids: HashMap<(String, String), u32>,
-}
-
-impl Sim {
-    fn new() -> Self {
-        Self {
-            center: DataCenter::new(8),
-            ids: HashMap::new(),
-        }
-    }
-
-    fn set(&mut self, dev: &str, values: &[(&str, f64)]) {
-        let pts = values
-            .iter()
-            .map(|(k, v)| {
-                let n = self.ids.len() as u32 + 1;
-                let id = *self.ids.entry((dev.into(), k.to_string())).or_insert(n);
-                DataPoint::new(id, Val::F64(*v), PointMeta::new(*k, *k).into_shared())
-            })
-            .collect();
-        self.center.ingest(dev, pts);
-    }
-
-    /// 一台运行中、无故障、SOC 50% 的单元。p/q 为设备读数（内部值 = 读数，scale 1）。
-    fn unit(&mut self, dev: &str, p: f64, running: bool) {
-        self.set(
-            dev,
-            &[
-                ("p", p),
-                ("q", 0.0),
-                ("fault", 0.0),
-                ("pmd", 100.0),
-                ("pmc", 100.0),
-                ("soc", 50.0),
-                ("run", running as u8 as f64),
-            ],
-        );
-    }
-}
-
-struct Rig {
-    sim: Sim,
-    sampler: Sampler,
-    ctl: Controller,
-    t0: Instant,
-    cmd: u32,
-}
-
-impl Rig {
-    fn new(cfg: ControlConfig) -> Self {
-        let cfg = Arc::new(cfg);
-        let mut ctl = Controller::new(Arc::clone(&cfg));
-        ctl.set_ready(true);
-        Self {
-            sim: Sim::new(),
-            sampler: Sampler::new(Arc::clone(&cfg)),
-            ctl,
-            t0: Instant::now(),
-            cmd: 0,
-        }
-    }
-
-    fn at(&self, ms: u64) -> Instant {
-        self.t0 + Duration::from_millis(ms)
-    }
-
-    /// 走一个周期。采样时间用真实时间（采样器只用它判断过期），控制器用虚拟时间。
-    fn step(&mut self, ms: u64) -> (StationState, Vec<(usize, Dispatch)>) {
-        let mut st = self.sampler.sample(&self.sim.center, Instant::now());
-        let out = self.ctl.step(&mut st, self.at(ms));
-        (st, out)
-    }
-
-    fn write(&mut self, point: WritePoint, value: f64, ms: u64) {
-        self.cmd += 1;
-        self.ctl.apply_write(
-            self.cmd,
-            collector_control::command::Write { point, value },
-            self.at(ms),
-        );
-    }
-}
-
-/// 从下发动作中取出 (设备, key) → 值。
-fn sent(out: &[(usize, Dispatch)]) -> HashMap<(String, String), f64> {
-    let mut m = HashMap::new();
-    for (_, d) in out {
-        for p in &d.points {
-            let PointRef::Key(k) = &p.point else { panic!() };
-            m.insert((d.device.clone(), k.clone()), p.value.as_f64().unwrap());
-        }
-    }
-    m
-}
-
-fn get(m: &HashMap<(String, String), f64>, dev: &str, key: &str) -> Option<f64> {
-    m.get(&(dev.to_string(), key.to_string())).copied()
-}
+mod common;
+use common::*;
 
 // ---------------------------------------------------------------- 分配
-
-#[test]
-fn split_is_proportional_and_reports_unallocated_instead_of_truncating() {
-    let ranges = [(-50.0, 100.0), (-50.0, 50.0), (-10.0, 10.0)];
-    let a = split(120.0, &[0, 1], &ranges);
-    assert_eq!(a.alloc, vec![80.0, 40.0, 0.0]);
-    assert_eq!(a.unallocated, 0.0);
-
-    let a = split(200.0, &[0, 1], &ranges);
-    assert_eq!(a.alloc, vec![100.0, 50.0, 0.0]);
-    assert_eq!(a.unallocated, 50.0, "超出能力的部分必须报告");
-
-    let a = split(-60.0, &[0, 1], &ranges);
-    assert_eq!(a.alloc, vec![-30.0, -30.0, 0.0]);
-
-    let a = split(10.0, &[], &ranges);
-    assert_eq!((a.alloc, a.unallocated), (vec![0.0; 3], 10.0));
-}
 
 #[test]
 fn power_factor_converts_to_reactive_power_with_sign() {
@@ -274,6 +122,7 @@ fn reactive_power_respects_apparent_power_after_active_power() {
     let mut rig = Rig::new(config(1));
     rig.sim.unit("d1", 0.0, true);
     rig.step(0);
+    rig.write(WritePoint::PqPriority, 1.0, 0); // 有功优先
     rig.write(WritePoint::PSet, 80.0, 0);
     rig.write(WritePoint::QSet, 90.0, 0);
     let (st, out) = rig.step(0);
@@ -729,7 +578,7 @@ async fn end_to_end_write_through_command_service_reaches_device() {
         )
         .unwrap();
 
-    // 设备收到 pset = 40 / 0.1 = 400。
+    // 设备最终收到 pset = 40 / 0.1 = 400（默认爬坡 100 kW/s，约 0.4 s 到达）。
     let deadline = Instant::now() + Duration::from_secs(3);
     let got = loop {
         let batch = tokio::time::timeout(Duration::from_secs(3), dev_rx.recv())
@@ -738,7 +587,7 @@ async fn end_to_end_write_through_command_service_reaches_device() {
             .unwrap();
         if let Some(p) = batch
             .iter()
-            .find(|p| p.point == PointRef::Key("pset".into()) && p.value.as_f64().unwrap() != 0.0)
+            .find(|p| p.point == PointRef::Key("pset".into()) && p.value.as_f64().unwrap() == 400.0)
         {
             break p.value.as_f64().unwrap();
         }
@@ -867,7 +716,8 @@ fn regulation_period_is_in_milliseconds_and_ramp_defaults_to_rated_sum() {
     rig.sim.unit("d2", 0.0, true);
     let (st, _) = rig.step(0);
     assert_eq!(st.control.power_period, 1000.0, "初值 1000 ms");
-    assert_eq!(st.control.power_ramp, 200.0, "初值为额定功率之和 kW/s");
+    let fresh = Controller::new(Arc::new(config(2)));
+    assert_eq!(fresh.state().power_ramp, 200.0, "初值为额定功率之和 kW/s");
 
     rig.write(WritePoint::PowerPeriod, 300.0, 0);
     rig.write(WritePoint::PSet, 100.0, 0);

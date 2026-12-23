@@ -219,6 +219,7 @@ fn sample_unit(
         p: None,
         q: None,
         soc: None,
+        soh: None,
         p_max_dis: None,
         p_max_chg: None,
         p_alloc: None,
@@ -240,6 +241,7 @@ fn sample_unit(
     state.p = b.get(&pts.p_actual);
     state.q = b.get(&pts.q_actual);
     state.soc = b.get(&pts.soc);
+    state.soh = b.get(&pts.soh);
     state.p_max_dis = b.get(&pts.p_max_dis);
     state.p_max_chg = b.get(&pts.p_max_chg);
     let fault = b.get(&pts.fault);
@@ -260,6 +262,7 @@ fn sample_unit(
         state.p = None;
         state.q = None;
         state.soc = None;
+        state.soh = None;
         state.p_max_dis = None;
         state.p_max_chg = None;
         state.running = None;
@@ -342,6 +345,7 @@ fn totals(units: &[UnitState], weights: Option<&[f64]>) -> Totals {
     };
     let (mut p, mut q, mut dis, mut chg) = <(Sum, Sum, Sum, Sum)>::default();
     let mut soc = (0.0, 0.0);
+    let mut soh = (0.0, 0.0);
     for (i, u) in units.iter().enumerate() {
         match u.health {
             Health::Online => t.online += 1,
@@ -354,9 +358,12 @@ fn totals(units: &[UnitState], weights: Option<&[f64]>) -> Totals {
             p.add(u.p);
             q.add(u.q);
             // SOC 是平均类量：缺值的单元不参与，而不是让整体无效。
+            let w = weights.map_or(1.0, |w| w[i]);
             if let Some(s) = u.soc {
-                let w = weights.map_or(1.0, |w| w[i]);
                 soc = (soc.0 + s * w, soc.1 + w);
+            }
+            if let Some(h) = u.soh {
+                soh = (soh.0 + h * w, soh.1 + w);
             }
         }
         // 能力类量：只有可调度的在线单元计入。
@@ -372,6 +379,9 @@ fn totals(units: &[UnitState], weights: Option<&[f64]>) -> Totals {
     t.p_max_chg = chg.get(t.online);
     if soc.1 > 0.0 {
         t.soc = Some(soc.0 / soc.1);
+    }
+    if soh.1 > 0.0 {
+        t.soh = Some(soh.0 / soh.1);
     }
     t
 }

@@ -14,6 +14,10 @@ use std::time::{Duration, Instant};
 
 use collector_core::core::point::{DownDataPoint, Val};
 
+use crate::allocate::{
+    BalanceParams, UnitInput, allocate_p, allocate_q, apply_trickle, scale_proportional,
+    shrink_p_for_q,
+};
 use crate::command::{Write, WritePoint};
 use crate::config::{Binding, ControlConfig, UnitConfig};
 use crate::model::{
@@ -86,6 +90,11 @@ pub struct Controller {
     last_alloc: Option<Instant>,
     /// 上一周期可分配单元集合；集合变化（故障退出、恢复、上线）时立即重新分配。
     last_ids: Vec<usize>,
+    /// 爬坡后的站级有功目标（kW）与上次更新时间。
+    ramped_p: f64,
+    ramped_at: Option<Instant>,
+    /// 本周期爬坡后的目标是否发生了变化（包括刚好到达目标的最后一步）。
+    ramp_moved: bool,
     /// 故障复归后待向故障单元下发的复位命令。
     reset_pending: bool,
     /// 最近一次启停命令的意图：没有运行状态反馈的单元据此判断是否运行。
@@ -115,6 +124,9 @@ impl Controller {
             refresh,
             last_alloc: None,
             last_ids: Vec::new(),
+            ramped_p: 0.0,
+            ramped_at: None,
+            ramp_moved: false,
             reset_pending: false,
             commanded_run: None,
         }
@@ -562,67 +574,125 @@ impl Controller {
         (p, q)
     }
 
+    /// 站级爬坡：常规调节按功率调节速率（kW/s）逼近目标。保护、急停、安全清零，以及停机等
+    /// 强制归零立即执行，不受爬坡限制。
+    fn ramp_target(&mut self, goal: f64, now: Instant) -> f64 {
+        let c = &self.state;
+        let immediate =
+            c.safe_zero_active || c.protect_latched || c.estop_active || self.forced_zero();
+        let dt = self
+            .ramped_at
+            .map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f64());
+        self.ramped_at = Some(now);
+        let next = if immediate {
+            goal
+        } else {
+            crate::allocate::ramp(self.ramped_p, goal, c.power_ramp, dt)
+        };
+        self.ramp_moved = (next - self.ramped_p).abs() > 1e-9;
+        self.ramped_p = next;
+        self.ramped_p
+    }
+
+    /// 目标被强制为 0（停机、非恒功率、自动模式），而不是给定为 0。
+    fn forced_zero(&self) -> bool {
+        let c = &self.state;
+        matches!(c.run_state, RunState::Stopping | RunState::Stopped)
+            || self.commanded_run == Some(false)
+            || c.run_mode != RunMode::ConstantPower
+            || c.mode == ControlMode::Auto
+    }
+
     fn allocate_and_execute(
         &mut self,
         station: &mut StationState,
         now: Instant,
         out: &mut Vec<(usize, Dispatch)>,
     ) {
-        let (p_target, q_target) = self.station_target();
-        let soc_min = self.state.soc_min;
-        let soc_max = self.state.soc_max;
+        let (p_goal, q_target) = self.station_target();
+        let p_target = self.ramp_target(p_goal, now);
+        let ramping = (p_target - p_goal).abs() > 1e-9 || self.ramp_moved;
+        let c = &self.state;
+        let params = BalanceParams {
+            bits: c.soc_balance_ctrl,
+            soc_deadband: c.soc_balance_deadband,
+            trickle_chg_soc: c.trickle_chg_soc,
+            trickle_dis_soc: c.trickle_dis_soc,
+            soc_min: c.soc_min,
+            soc_max: c.soc_max,
+        };
 
-        // 每个可控单元的有功可用范围 [-chg, +dis]，叠加 SOC 保护。
-        let mut ranges = vec![(0.0f64, 0.0f64); self.config.units.len()];
-        let mut q_caps = vec![0.0f64; self.config.units.len()];
+        // 每个单元的分配输入：可用范围叠加额定、能力与 SOC 保护，再叠加涓流。
         let ids: Vec<usize> = self.controllable(station).map(|(i, _)| i).collect();
-        for &i in &ids {
-            let cfg = &self.config.units[i];
-            let u = &station.units[i];
-            let rated = cfg.p_rated_kw;
-            let mut dis = u.p_max_dis.unwrap_or(rated).clamp(0.0, rated);
-            let mut chg = u.p_max_chg.unwrap_or(rated).abs().min(rated);
-            if !cfg.capabilities.discharge {
-                dis = 0.0;
-            }
-            if !cfg.capabilities.charge {
-                chg = 0.0;
-            }
-            if let Some(soc) = u.soc {
-                if soc <= soc_min {
+        let mut inputs: Vec<UnitInput> = self
+            .config
+            .units
+            .iter()
+            .zip(&station.units)
+            .enumerate()
+            .map(|(i, (cfg, u))| {
+                let rated = cfg.p_rated_kw;
+                let mut dis = u.p_max_dis.unwrap_or(rated).clamp(0.0, rated);
+                let mut chg = u.p_max_chg.unwrap_or(rated).abs().min(rated);
+                if !cfg.capabilities.discharge {
                     dis = 0.0;
                 }
-                if soc >= soc_max {
+                if !cfg.capabilities.charge {
                     chg = 0.0;
                 }
-            }
-            ranges[i] = (-chg, dis);
-            if cfg.capabilities.q_ctrl {
-                q_caps[i] = cfg.s_rated_kva.unwrap_or(rated);
-            }
-        }
-
-        let p_alloc = split(p_target, &ids, &ranges);
-        let (q_alloc, q_left) = {
-            // 视在功率耦合：按有功/无功优先使能计算各单元无功容量。
-            let caps: Vec<(f64, f64)> = (0..self.config.units.len())
-                .map(|i| {
-                    let s = q_caps[i];
-                    if s <= 0.0 {
-                        return (0.0, 0.0);
+                if let Some(soc) = u.soc {
+                    if soc <= params.soc_min {
+                        dis = 0.0;
                     }
-                    let p = p_alloc.alloc[i];
-                    let cap = match self.state.pq_priority {
-                        PqPriority::ReactiveFirst => s,
-                        _ => (s * s - p * p).max(0.0).sqrt(),
-                    };
-                    (-cap, cap)
-                })
-                .collect();
-            let q_ids: Vec<usize> = ids.iter().copied().filter(|&i| q_caps[i] > 0.0).collect();
-            let a = split(q_target, &q_ids, &caps);
-            (a.alloc, a.unallocated)
+                    if soc >= params.soc_max {
+                        chg = 0.0;
+                    }
+                }
+                UnitInput {
+                    eligible: ids.contains(&i),
+                    dis,
+                    chg,
+                    soc: u.soc,
+                    soh: u.soh,
+                    rated,
+                }
+            })
+            .collect();
+        apply_trickle(&mut inputs, &params);
+
+        let mut p_alloc = allocate_p(p_target, &inputs, &params);
+        let s_caps: Vec<f64> = self
+            .config
+            .units
+            .iter()
+            .enumerate()
+            .map(|(i, cfg)| {
+                if ids.contains(&i) && cfg.capabilities.q_ctrl {
+                    cfg.s_rated_kva.unwrap_or(cfg.p_rated_kw)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let mut q = match self.state.pq_priority {
+            PqPriority::ActiveFirst => allocate_q(q_target, &p_alloc.alloc, &s_caps, false),
+            PqPriority::ReactiveFirst => {
+                let q = allocate_q(q_target, &p_alloc.alloc, &s_caps, true);
+                p_alloc.unallocated += shrink_p_for_q(&mut p_alloc.alloc, &q.alloc, &s_caps);
+                q
+            }
+            PqPriority::Proportional => {
+                // 有功、无功各自按完整视在功率分配，再对超限的单元同比例缩小。
+                let zero = vec![0.0; s_caps.len()];
+                let mut q = allocate_q(q_target, &zero, &s_caps, false);
+                let (dp, dq) = scale_proportional(&mut p_alloc.alloc, &mut q.alloc, &s_caps);
+                p_alloc.unallocated += dp;
+                q.unallocated += dq;
+                q
+            }
         };
+        let q_alloc = std::mem::take(&mut q.alloc);
+        let q_left = q.unallocated;
 
         self.state.target_p = Some(p_alloc.alloc.iter().sum());
         self.state.target_q = Some(q_alloc.iter().sum());
@@ -633,8 +703,13 @@ impl Controller {
         // 重新分配都立即执行。
         let membership_changed = ids != self.last_ids;
         self.last_ids = ids.clone();
-        let urgent =
-            self.state.safe_zero_active || self.state.protect_latched || membership_changed;
+        // 爬坡途中的每一步都放行：爬坡本身已经限制了变化速率，若再被调节周期挡住，
+        // 设备看到的会是周期性的阶跃，爬坡失去意义。调节周期只约束目标不变时的
+        // 重新分配（SOC 均衡漂移、容量变化等）。
+        let urgent = self.state.safe_zero_active
+            || self.state.protect_latched
+            || membership_changed
+            || ramping;
         let period = Duration::from_secs_f64(self.state.power_period.max(0.0) / 1000.0);
         let allow_regulate = urgent
             || self
@@ -659,9 +734,13 @@ impl Controller {
             u.p_alloc = Some(p_want);
             u.q_alloc = cfg.capabilities.q_ctrl.then_some(q_want);
 
-            // 回读确认。
-            exec.confirm_failed |= confirm_pending(&mut exec.p_pending, u.p, tol, now, confirm);
-            exec.confirm_failed |= confirm_pending(&mut exec.q_pending, u.q, tol, now, confirm);
+            // 回读确认。爬坡途中的中间值会被下一步取代，其超时不算命令失败；
+            // 只有到达最终目标后的确认结果才计入。
+            let p_timeout = confirm_pending(&mut exec.p_pending, u.p, tol, now, confirm);
+            let q_timeout = confirm_pending(&mut exec.q_pending, u.q, tol, now, confirm);
+            if !ramping {
+                exec.confirm_failed |= p_timeout || q_timeout;
+            }
 
             let reachable = matches!(u.health, Health::Online | Health::Faulted);
             if !reachable {
@@ -726,6 +805,9 @@ impl Controller {
     }
 
     fn update_cmd_status(&mut self, now: Instant) {
+        let goal = self.station_target().0;
+        // 本周期刚走完最后一步也算爬坡中：确认超时要从最后一次下发开始计。
+        let ramping = (self.ramped_p - goal).abs() > 1e-9 || self.ramp_moved;
         let c = &mut self.state;
         if c.cmd_last_status != CmdStatus::Executing {
             return;
@@ -735,6 +817,11 @@ impl Controller {
             Some(WritePoint::PSet | WritePoint::QSet | WritePoint::PfSet)
         );
         if !is_power {
+            return;
+        }
+        // 爬坡途中：还没到达最终目标，保持执行中；确认超时从最后一次变化开始计。
+        if ramping {
+            self.cmd_deadline = Some(now + Duration::from_millis(self.config.confirm_timeout_ms));
             return;
         }
         let pending = self
@@ -923,48 +1010,5 @@ fn confirm_pending(
         true
     } else {
         false
-    }
-}
-
-/// 分配结果：每个单元的设定值与未分配余量。
-pub struct Allocation {
-    pub alloc: Vec<f64>,
-    pub unallocated: f64,
-}
-
-/// 把 `target` 按各单元可用范围比例分配。`ranges[i] = (min, max)`，min ≤ 0 ≤ max。
-///
-/// 放电（target > 0）按各单元 `max` 的比例，充电按 `|min|` 的比例；超出总能力的部分记为
-/// 未分配余量，不静默截断。`ids` 之外的单元分配为 0。
-pub fn split(target: f64, ids: &[usize], ranges: &[(f64, f64)]) -> Allocation {
-    let mut alloc = vec![0.0; ranges.len()];
-    if target == 0.0 || ids.is_empty() {
-        return Allocation {
-            alloc,
-            unallocated: target,
-        };
-    }
-    let cap = |i: usize| {
-        if target > 0.0 {
-            ranges[i].1.max(0.0)
-        } else {
-            (-ranges[i].0).max(0.0)
-        }
-    };
-    let total: f64 = ids.iter().map(|&i| cap(i)).sum();
-    if total <= 0.0 {
-        return Allocation {
-            alloc,
-            unallocated: target,
-        };
-    }
-    let mag = target.abs().min(total);
-    let sign = target.signum();
-    for &i in ids {
-        alloc[i] = sign * mag * cap(i) / total;
-    }
-    Allocation {
-        alloc,
-        unallocated: target - sign * mag,
     }
 }
