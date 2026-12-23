@@ -415,6 +415,13 @@ pub struct ControlState {
     pub antireflux_derate: Option<f64>,
     /// 一次调频当前附加的有功（kW），1707；放电为正。
     pub pfr_delta: Option<f64>,
+    /// 自动模式下规划层的基准有功（kW），1708；手动模式下无效。
+    pub plan_p: Option<f64>,
+    /// 规划来源编码（2212）：0 无，2001–2004 电价时段（尖峰平谷），3000 需量控制，
+    /// 10000 + id 计划曲线。
+    pub plan_source: u32,
+    /// 需量控制削减的充电功率（kW），1709。
+    pub demand_derate: Option<f64>,
 }
 
 impl Default for ControlState {
@@ -472,6 +479,9 @@ impl Default for ControlState {
             antireflux_margin: None,
             antireflux_derate: None,
             pfr_delta: None,
+            plan_p: None,
+            plan_source: 0,
+            demand_derate: None,
         }
     }
 }

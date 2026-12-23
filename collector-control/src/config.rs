@@ -51,6 +51,8 @@ pub struct ControlConfig {
     #[serde(default)]
     pub antireflux: AntirefluxConfig,
     #[serde(default)]
+    pub peak_shaving: crate::planner::PeakShavingConfig,
+    #[serde(default)]
     pub grid: Option<GridConfig>,
     pub units: Vec<UnitConfig>,
 }

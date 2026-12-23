@@ -101,6 +101,13 @@ pub struct Controller {
     agc_refreshed: Option<Instant>,
     /// 远程无功给定最近刷新时间（AVC 起作用判定）。
     avc_refreshed: Option<Instant>,
+    /// 规划层输入：电价表与计划曲线。由运行时在启动和数据修改后更新。
+    tariff: crate::schedule::Tariff,
+    curves: Vec<crate::schedule::PlanCurve>,
+    /// 当前时间（本地时间），由 `step` 的调用方提供；规划层按它取时段。
+    wall: Option<chrono::NaiveDateTime>,
+    /// 本周期规划层的输出，在 `station_target` 中使用。
+    plan: Option<crate::planner::Plan>,
     /// 防逆流上限的保持值：（计算时的并网点采集计数，允许的最大站有功）。
     /// 只在并网点有新采样时重新计算，见 `apply_grid_functions`。
     antireflux_hold: Option<(u64, f64)>,
@@ -141,6 +148,10 @@ impl Controller {
             agc_refreshed: None,
             avc_refreshed: None,
             antireflux_hold: None,
+            tariff: Default::default(),
+            curves: Vec::new(),
+            wall: None,
+            plan: None,
             reset_pending: false,
             commanded_run: None,
         }
@@ -582,12 +593,15 @@ impl Controller {
             || c.estop_active
             || matches!(c.run_state, RunState::Stopping | RunState::Stopped)
             || self.commanded_run == Some(false)
-            || c.run_mode != RunMode::ConstantPower
-            || c.mode == ControlMode::Auto; // 自动策略在 P5 实现，目前自动模式下目标为 0
+            || c.run_mode != RunMode::ConstantPower;
         if zero {
             return (0.0, 0.0);
         }
-        let p = c.p_set;
+        let p = if c.mode == ControlMode::Auto {
+            self.plan.as_ref().map_or(0.0, |p| p.p)
+        } else {
+            c.p_set
+        };
         let q = match c.q_mode {
             QMode::ReactivePower => c.q_set,
             QMode::PowerFactor => pf_to_q(p, c.pf_set),
@@ -630,13 +644,98 @@ impl Controller {
         self.ramped_p
     }
 
-    /// 目标被强制为 0（停机、非恒功率、自动模式），而不是给定为 0。
+    /// 目标被强制为 0（停机、非恒功率），而不是给定为 0。
     fn forced_zero(&self) -> bool {
         let c = &self.state;
         matches!(c.run_state, RunState::Stopping | RunState::Stopped)
             || self.commanded_run == Some(false)
             || c.run_mode != RunMode::ConstantPower
-            || c.mode == ControlMode::Auto
+    }
+
+    /// 更新规划层输入（电价表、计划曲线）。
+    pub fn set_schedule(
+        &mut self,
+        tariff: crate::schedule::Tariff,
+        curves: Vec<crate::schedule::PlanCurve>,
+    ) {
+        self.tariff = tariff;
+        self.curves = curves;
+    }
+
+    /// 提供本地时间。规划层（计划曲线、削峰填谷）需要它；不提供时自动模式按待机处理。
+    pub fn set_wall_clock(&mut self, now: chrono::NaiveDateTime) {
+        self.wall = Some(now);
+    }
+
+    /// 跨重启保持的参数快照。
+    pub fn persisted(&self) -> crate::store::Persisted {
+        crate::store::Persisted::from_state(&self.state)
+    }
+
+    /// 启动时恢复保存的参数。只在第一个周期前调用。
+    pub fn restore(&mut self, p: &crate::store::Persisted) {
+        p.apply(&mut self.state);
+    }
+
+    /// 规划层：自动模式下计算基准有功。
+    fn run_planner(&mut self, station: &StationState) {
+        let c = &mut self.state;
+        if c.mode != ControlMode::Auto {
+            self.plan = None;
+            c.plan_p = None;
+            c.plan_source = 0;
+            return;
+        }
+        let grid = station
+            .grid
+            .as_ref()
+            .filter(|g| g.fresh && g.sign_confirmed);
+        let plan = match self.wall {
+            Some(now) => crate::planner::plan(&crate::planner::PlanInput {
+                strategy: c.auto_strategy,
+                now,
+                curves: &self.curves,
+                tariff: &self.tariff,
+                peak_shaving: &self.config.peak_shaving,
+                rated_kw: self.rated_kw,
+                demand_limit: c.demand_limit,
+                grid_p: grid.and_then(|g| g.p),
+                station_p: station.totals.p,
+            }),
+            None => crate::planner::Plan {
+                p: 0.0,
+                source: crate::planner::PlanSource::Idle,
+            },
+        };
+        c.plan_p = Some(plan.p);
+        c.plan_source = plan.source.code();
+        self.plan = Some(plan);
+    }
+
+    /// 需量约束：充电不能使并网点取电超过需量上限。与防逆流一样，只在并网点新采样时更新。
+    fn apply_demand_cap(&mut self, station: &StationState, p: f64) -> f64 {
+        self.state.demand_derate = None;
+        let Some(g) = station
+            .grid
+            .as_ref()
+            .filter(|g| g.fresh && g.sign_confirmed)
+        else {
+            return p;
+        };
+        let Some(min_p) = crate::planner::demand_cap(
+            self.state.demand_limit,
+            g.p,
+            station.totals.p.or(Some(self.ramped_p)),
+        ) else {
+            return p;
+        };
+        if p < min_p {
+            self.state.demand_derate = Some(min_p - p);
+            min_p
+        } else {
+            self.state.demand_derate = Some(0.0);
+            p
+        }
     }
 
     /// 并网点功能是否可用：恒功率、运行、无保护、并网点数据新鲜且符号已确认。
@@ -741,10 +840,17 @@ impl Controller {
         now: Instant,
         out: &mut Vec<(usize, Dispatch)>,
     ) {
+        self.run_planner(station);
         let (p_goal, q_target) = self.station_target();
         let p_base = self.ramp_target(p_goal, now);
         let ramping = (p_base - p_goal).abs() > 1e-9 || self.ramp_moved;
-        let p_target = self.apply_grid_functions(station, p_base);
+        let p_capped = if self.grid_functions_usable(station).is_some() {
+            self.apply_demand_cap(station, p_base)
+        } else {
+            self.state.demand_derate = None;
+            p_base
+        };
+        let p_target = self.apply_grid_functions(station, p_capped);
         let grid_moved = (p_target - p_base).abs() > 1e-9;
         self.update_remote_active(now);
         let c = &self.state;

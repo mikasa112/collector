@@ -15,9 +15,16 @@ pub struct Management {
     pub backups: PathBuf,
     pub active_config: String,
     pub files: Arc<FileStore>,
+    /// 站级控制句柄；未启用站级控制时为 None，相关接口返回 503。
+    pub control: Option<collector_control::ControlHandle>,
 }
 
 impl Management {
+    pub fn with_control(mut self, control: Option<collector_control::ControlHandle>) -> Self {
+        self.control = control;
+        self
+    }
+
     pub fn new(config: PathBuf, scripts: PathBuf, active_config: String) -> std::io::Result<Self> {
         let cwd = std::env::current_dir()?;
         let config = if config.is_absolute() {
@@ -37,6 +44,7 @@ impl Management {
             backups,
             active_config,
             files: Arc::new(FileStore::default()),
+            control: None,
         })
     }
 }

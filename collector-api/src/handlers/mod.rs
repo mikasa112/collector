@@ -2,8 +2,8 @@ use salvo::Request;
 use serde::Deserialize;
 
 pub(crate) mod alarm;
+pub(crate) mod control;
 pub(crate) mod data;
-pub(crate) mod electricity;
 pub(crate) mod field_binding;
 #[cfg(target_os = "linux")]
 pub(crate) mod network;

@@ -11,7 +11,11 @@ pub mod emu;
 pub mod grid;
 pub mod input;
 pub mod model;
+pub mod planner;
 pub mod runtime;
+pub mod schedule;
+pub mod store;
 
 pub use config::{ConfigError, ControlConfig, EMU_DEVICE_ID};
-pub use runtime::{ControlHandle, StartError, start};
+pub use runtime::{ControlHandle, ScheduleData, ScheduleError, ScheduleService, StartError, start};
+pub use store::Store;

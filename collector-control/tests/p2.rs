@@ -535,8 +535,15 @@ async fn end_to_end_write_through_command_service_reaches_device() {
 
     let token = tokio_util::sync::CancellationToken::new();
     let devices: HashSet<String> = ["d1".to_string()].into();
-    let (handle, task) =
-        collector_control::start(config(1), &devices, center, token.clone()).unwrap();
+    let (handle, task) = collector_control::start(
+        config(1),
+        &devices,
+        center,
+        memory_store().await,
+        token.clone(),
+    )
+    .await
+    .unwrap();
     let commands = CommandService::default();
     commands.install(handle.admission());
     let join = tokio::spawn(task);

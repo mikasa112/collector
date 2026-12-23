@@ -10,6 +10,15 @@ use collector_core::center::DataCenter;
 use collector_core::core::point::{COMM_STATUS_ID, DataPoint, PointMeta, Quality, Val};
 use serde_json::{Value, json};
 
+async fn memory_store() -> collector_control::Store {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    collector_control::Store::open(pool).await.unwrap()
+}
+
 fn devices(ids: &[&str]) -> HashSet<String> {
     ids.iter().map(|s| s.to_string()).collect()
 }
@@ -354,8 +363,15 @@ async fn runtime_publishes_emu_immediately_then_follows_data_and_marks_stop() {
     put(center, "meter", &[("gp", 5.0), ("hz", 50.0)]);
     let token = tokio_util::sync::CancellationToken::new();
     let cfg = config(vec![unit_json("u1", "d1")]);
-    let (handle, task) =
-        collector_control::start(cfg, &devices(&["d1", "meter"]), center, token.clone()).unwrap();
+    let (handle, task) = collector_control::start(
+        cfg,
+        &devices(&["d1", "meter"]),
+        center,
+        memory_store().await,
+        token.clone(),
+    )
+    .await
+    .unwrap();
 
     // start 返回时 emu 已存在且读数正确，无需等待任务调度。
     assert_eq!(
@@ -398,12 +414,17 @@ async fn runtime_publishes_emu_immediately_then_follows_data_and_marks_stop() {
     );
 }
 
-#[test]
-fn start_rejects_invalid_config_without_publishing() {
+#[tokio::test]
+async fn start_rejects_invalid_config_without_publishing() {
     let center: &'static DataCenter = Box::leak(Box::new(DataCenter::new(1)));
     let cfg = config(vec![unit_json("u1", "ghost")]);
     let token = tokio_util::sync::CancellationToken::new();
-    assert!(collector_control::start(cfg, &devices(&["meter"]), center, token).is_err());
+    let store = memory_store().await;
+    assert!(
+        collector_control::start(cfg, &devices(&["meter"]), center, store, token)
+            .await
+            .is_err()
+    );
     assert!(center.dev_ids().is_empty());
 }
 

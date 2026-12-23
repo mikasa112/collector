@@ -159,3 +159,14 @@ pub fn sent(out: &[(usize, Dispatch)]) -> HashMap<(String, String), f64> {
 pub fn get(m: &HashMap<(String, String), f64>, dev: &str, key: &str) -> Option<f64> {
     m.get(&(dev.to_string(), key.to_string())).copied()
 }
+
+/// 内存 SQLite：每次调用一个独立的空库。
+pub async fn memory_store() -> collector_control::Store {
+    // 单连接：`sqlite::memory:` 的每个连接都是独立的库。
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    collector_control::Store::open(pool).await.unwrap()
+}

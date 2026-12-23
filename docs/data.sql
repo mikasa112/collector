@@ -53,20 +53,6 @@ INSERT INTO t_project_info VALUES('title','英博能量管理系统','','2026-10
 INSERT INTO t_project_info VALUES('version','V1.2','','2026-10-07 16:55:54');
 INSERT INTO t_project_info VALUES('rated_power_kw','125','','2026-10-07 16:56:10');
 INSERT INTO t_project_info VALUES('rated_energy_kwh','261','','2026-10-07 16:56:28');
-CREATE TABLE t_electricity_price (
-    period_type TINYINT PRIMARY KEY,
-    price REAL NOT NULL,
-    updated_by VARCHAR(50),
-    updated_at DATETIME DEFAULT (datetime('now', 'localtime'))
-);
-CREATE TABLE t_electricity_period (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    start_time VARCHAR(5) NOT NULL,
-    end_time VARCHAR(5) NOT NULL,
-    period_type TINYINT NOT NULL,
-    updated_by VARCHAR(50),
-    updated_at DATETIME DEFAULT (datetime('now', 'localtime'))
-);
 PRAGMA writable_schema=ON;
 CREATE TABLE IF NOT EXISTS sqlite_sequence(name,seq);
 DELETE FROM sqlite_sequence;

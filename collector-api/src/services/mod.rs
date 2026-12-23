@@ -1,6 +1,5 @@
 pub mod alarm;
 pub mod data;
-pub mod electricity;
 pub mod error;
 #[cfg(target_os = "linux")]
 pub mod ethernet;

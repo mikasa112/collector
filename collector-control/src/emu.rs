@@ -5,7 +5,7 @@
 //!
 //! 点位编号与分组见 `docs/emu-points.md`，本文件只实现其中“已实现”的点：
 //! - 1013/1014 站有功/无功，1201/1202 可充/可放，1301 SOC
-//! - 1601–1606 并网点电表，1701–1707 控制目标、未分配余量、防逆流与一次调频
+//! - 1601–1606 并网点电表，1701–1709 控制目标、余量、防逆流、一次调频、规划与需量
 //! - 2101–2110 单元计数、接入检查与心跳，2201–2211 控制状态，2301–2305 命令结果
 //! - 6001–6106 遥调读回，7101–7104 投退读回
 //! - 单元 N（从 1 起，按配置顺序）占 `3000 + 100*N` 起的点位，偏移见 [`UnitField`]
@@ -428,6 +428,26 @@ impl EmuTable {
             &zero_f,
             |s| f(s.control.pfr_delta),
         );
+
+        self.add(
+            1708,
+            "plan.p",
+            "规划基准有功",
+            Some("kW"),
+            &zero_f,
+            |s| f(s.control.plan_p),
+        );
+        self.add(
+            1709,
+            "demand.derate",
+            "需量控制削减",
+            Some("kW"),
+            &zero_f,
+            |s| f(s.control.demand_derate),
+        );
+        self.add(2212, "plan.source", "规划来源", None, &zero_u, |s| {
+            Some(Val::U32(s.control.plan_source))
+        });
 
         // 2201–2211 控制状态
         self.add(

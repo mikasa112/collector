@@ -162,28 +162,35 @@ fn start_script_engine(shutdown: &ShutdownManager) {
     });
 }
 
-/// 按配置启动站级控制（未启用时跳过）。配置无效时拒绝启动，而不是带病运行。
-fn start_control(
+/// 按配置启动站级控制（未启用时跳过）。配置或数据无效时拒绝启动，而不是带病运行。
+/// 返回控制句柄，供 API 管理电价表与计划曲线。
+async fn start_control(
     shutdown: &ShutdownManager,
     known_devices: &HashSet<String>,
-) -> Result<(), String> {
+) -> Result<Option<collector_control::ControlHandle>, String> {
     let program = &config_provider().program().control;
     if !program.enable {
-        return Ok(());
+        return Ok(None);
     }
     let config =
         collector_control::ControlConfig::load(&program.conf_path).map_err(|e| e.to_string())?;
+    let pool = collector_core::utils::database::get_database().map_err(|e| e.to_string())?;
+    let store = collector_control::Store::open(pool)
+        .await
+        .map_err(|e| e.to_string())?;
     let (handle, task) = collector_control::start(
         config,
         known_devices,
         collector_core::center::data_center(),
+        store,
         shutdown.child_token(),
     )
+    .await
     .map_err(|e| e.to_string())?;
     // 控制层就绪后才开放 `emu` 写入；未启用控制时保持 disable_control（不做领域准入）。
     collector_core::command::commands().install(handle.admission());
     shutdown.spawn("control", task);
-    Ok(())
+    Ok(Some(handle))
 }
 
 /// 优雅关闭所有组件
@@ -222,13 +229,16 @@ pub async fn cmd() {
     manager.start_all().await;
 
     // 控制层先于北向服务启动，北向才能读到 `emu` 设备。配置错误直接退出。
-    if let Err(e) = start_control(&shutdown, &known_devices) {
-        error!("站级控制启动失败: {}", e);
-        shutdown.cancel();
-        shutdown.join(Duration::from_secs(10)).await;
-        shutdown_all(manager).await;
-        return;
-    }
+    let control = match start_control(&shutdown, &known_devices).await {
+        Ok(handle) => handle,
+        Err(e) => {
+            error!("站级控制启动失败: {}", e);
+            shutdown.cancel();
+            shutdown.join(Duration::from_secs(10)).await;
+            shutdown_all(manager).await;
+            return;
+        }
+    };
 
     start_north_modbus_server(shutdown.clone());
 
@@ -240,7 +250,8 @@ pub async fn cmd() {
             config_provider().program().mod_.path.clone().into(),
             project.source.clone(),
         )
-        .expect("管理路径初始化失败"),
+        .expect("管理路径初始化失败")
+        .with_control(control),
     );
     start_api_server(shutdown.clone(), management);
 

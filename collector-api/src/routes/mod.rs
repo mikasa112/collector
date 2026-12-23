@@ -1,6 +1,6 @@
 mod alarm;
+mod control;
 mod data;
-mod electricity;
 mod field_binding;
 #[cfg(target_os = "linux")]
 mod network;
@@ -20,7 +20,7 @@ pub(crate) fn root_router(management: std::sync::Arc<crate::management::Manageme
         .push(data::router())
         .push(alarm::router())
         .push(ws::router())
-        .push(electricity::router())
+        .push(control::router())
         .push(field_binding::router())
         .push(project_info::router());
     #[cfg(target_os = "linux")]
@@ -54,6 +54,8 @@ mod tests {
             "/v1/emu/soc_protect",
             "/v1/planned_curve/list",
             "/v1/electricity/arbitrage/preview",
+            "/v1/electricity/price",
+            "/v1/electricity/period",
             "/v1/history/pcs",
             "/v1/ws/home",
             "/v1/ws/history",
@@ -73,6 +75,183 @@ mod tests {
             assert_eq!(
                 response.status_code,
                 Some(salvo::http::StatusCode::NOT_FOUND),
+                "{path}"
+            );
+        }
+    }
+
+    fn admin_token() -> String {
+        use crate::middleware::auth::{JwtClaims, jwt_secret};
+        let claims = JwtClaims {
+            username: "tester".into(),
+            role: "admin".into(),
+            exp: chrono::Utc::now().timestamp() + 3600,
+        };
+        jsonwebtoken::encode(
+            &jsonwebtoken::Header::default(),
+            &claims,
+            &jsonwebtoken::EncodingKey::from_secret(jwt_secret()),
+        )
+        .unwrap()
+    }
+
+    async fn control_service() -> (salvo::Service, tokio_util::sync::CancellationToken) {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let store = collector_control::Store::open(pool).await.unwrap();
+        let config: collector_control::ControlConfig = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "units": [{
+                "id": "u1", "device": "d1",
+                "capabilities": {"p_ctrl": true, "charge": true, "discharge": true},
+                "points": {"p_actual": "p", "p_set": "pset", "fault": "f",
+                           "p_max_dis": "pmd", "p_max_chg": "pmc"},
+                "p_rated_kw": 100.0
+            }]
+        }))
+        .unwrap();
+        let center: &'static collector_core::center::DataCenter =
+            Box::leak(Box::new(collector_core::center::DataCenter::new(1)));
+        let token = tokio_util::sync::CancellationToken::new();
+        let (handle, task) = collector_control::start(
+            config,
+            &["d1".to_string()].into(),
+            center,
+            store,
+            token.clone(),
+        )
+        .await
+        .unwrap();
+        tokio::spawn(task);
+        let management = std::sync::Arc::new(
+            crate::management::Management::new(
+                "unused.json".into(),
+                "scripts".into(),
+                String::new(),
+            )
+            .unwrap()
+            .with_control(Some(handle)),
+        );
+        (salvo::Service::new(super::root_router(management)), token)
+    }
+
+    #[tokio::test]
+    async fn control_endpoints_manage_tariff_and_curves() {
+        use salvo::http::StatusCode;
+        use salvo::test::{ResponseExt, TestClient};
+        let (service, token) = control_service().await;
+        let url = |p: &str| format!("http://localhost/v1/control{p}");
+        let auth = format!("Bearer {}", admin_token());
+
+        let tariff = serde_json::json!({
+            "periods": [
+                {"start": "00:00", "end": "08:00", "period_type": "valley"},
+                {"start": "08:00", "end": "24:00", "period_type": "peak"}
+            ],
+            "prices": {"valley": 0.3, "peak": 1.1}
+        });
+        // 修改需要登录
+        let r = TestClient::put(url("/tariff"))
+            .json(&tariff)
+            .send(&service)
+            .await;
+        assert_eq!(r.status_code, Some(StatusCode::UNAUTHORIZED));
+        let r = TestClient::put(url("/tariff"))
+            .add_header("authorization", &auth, true)
+            .json(&tariff)
+            .send(&service)
+            .await;
+        assert_eq!(r.status_code, Some(StatusCode::OK));
+        let mut r = TestClient::get(url("/tariff")).send(&service).await;
+        let body: serde_json::Value = r.take_json().await.unwrap();
+        assert_eq!(body["data"]["periods"][1]["start"], "08:00");
+        assert_eq!(body["data"]["prices"]["peak"], 1.1);
+
+        // 时段未覆盖全天：400 并给出原因
+        let mut bad = tariff.clone();
+        bad["periods"][1]["end"] = "23:00".into();
+        let mut r = TestClient::put(url("/tariff"))
+            .add_header("authorization", &auth, true)
+            .json(&bad)
+            .send(&service)
+            .await;
+        assert_eq!(r.status_code, Some(StatusCode::BAD_REQUEST));
+        let body: serde_json::Value = r.take_json().await.unwrap();
+        assert!(body.to_string().contains("23:00-24:00"), "{body}");
+
+        let curve = serde_json::json!({
+            "name": "工作日",
+            "rule": {"kind": "weekdays", "days": [1, 2, 3, 4, 5]},
+            "segments": [
+                {"start": "00:00", "end": "12:00", "p_kw": 50.0},
+                {"start": "12:00", "end": "24:00", "p_kw": -40.0}
+            ]
+        });
+        let mut r = TestClient::post(url("/curves"))
+            .add_header("authorization", &auth, true)
+            .json(&curve)
+            .send(&service)
+            .await;
+        assert_eq!(r.status_code, Some(StatusCode::OK));
+        let body: serde_json::Value = r.take_json().await.unwrap();
+        let id = body["data"]["id"].as_u64().unwrap();
+
+        let mut updated = curve.clone();
+        updated["segments"][0]["p_kw"] = 60.0.into();
+        let r = TestClient::put(url(&format!("/curves/{id}")))
+            .add_header("authorization", &auth, true)
+            .json(&updated)
+            .send(&service)
+            .await;
+        assert_eq!(r.status_code, Some(StatusCode::OK));
+        let mut r = TestClient::get(url("/curves")).send(&service).await;
+        let body: serde_json::Value = r.take_json().await.unwrap();
+        assert_eq!(body["data"][0]["segments"][0]["p_kw"], 60.0);
+        assert_eq!(body["total"], 1);
+
+        let r = TestClient::delete(url("/curves/999"))
+            .add_header("authorization", &auth, true)
+            .send(&service)
+            .await;
+        assert_eq!(r.status_code, Some(StatusCode::NOT_FOUND));
+        let r = TestClient::delete(url(&format!("/curves/{id}")))
+            .add_header("authorization", &auth, true)
+            .send(&service)
+            .await;
+        assert_eq!(r.status_code, Some(StatusCode::OK));
+
+        let mut r = TestClient::get(url("/status")).send(&service).await;
+        let body: serde_json::Value = r.take_json().await.unwrap();
+        assert_eq!(body["data"]["ready"], true);
+        assert_eq!(body["data"]["units"][0]["id"], "u1");
+        token.cancel();
+    }
+
+    #[tokio::test]
+    async fn control_endpoints_report_unavailable_when_disabled() {
+        let management = std::sync::Arc::new(
+            crate::management::Management::new(
+                "unused.json".into(),
+                "scripts".into(),
+                String::new(),
+            )
+            .unwrap(),
+        );
+        let service = salvo::Service::new(super::root_router(management));
+        for path in [
+            "/v1/control/status",
+            "/v1/control/tariff",
+            "/v1/control/curves",
+        ] {
+            let r = salvo::test::TestClient::get(format!("http://localhost{path}"))
+                .send(&service)
+                .await;
+            assert_eq!(
+                r.status_code,
+                Some(salvo::http::StatusCode::SERVICE_UNAVAILABLE),
                 "{path}"
             );
         }
