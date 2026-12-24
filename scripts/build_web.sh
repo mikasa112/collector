@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# 一条命令构建前端并嵌入后端，产出单一可执行文件。
+# 构建前端到 config/web，再构建后端。部署时需同时分发二进制与 config/。
 set -euo pipefail
 cd "$(dirname "$0")/../web"
-npm install
+npm ci
 npm run build
+npm run check:size
 cd ..
 cargo build --release -p collector-cmd

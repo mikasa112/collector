@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import MonacoEditor from 'monaco-editor-vue3'
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onBeforeUnmount,
+  ref,
+} from 'vue'
 import {
   ApiError,
   createScript,
@@ -11,7 +16,14 @@ import {
   type ScriptEntry,
 } from '../api'
 
-import { confirmAction, mayLeave, notifySuccess, useEditorGuard } from '../composables/interaction'
+import {
+  confirmAction,
+  mayLeave,
+  notifySuccess,
+  useEditorGuard,
+} from '../composables/interaction'
+
+const LuaEditor = defineAsyncComponent(() => import('./LuaEditor.vue'))
 
 const scripts = ref<ScriptEntry[]>([])
 const treeError = ref('')
@@ -27,20 +39,17 @@ const saving = ref(false)
 const deleting = ref(false)
 const busy = computed(() => saving.value || deleting.value)
 let fileRequest = 0
-onBeforeUnmount(() => { fileRequest += 1 })
+onBeforeUnmount(() => {
+  fileRequest += 1
+})
 
 const newPathInput = ref('')
 
-const dirty = computed(() => selectedPath.value !== '' && (isNewFile.value || content.value !== originalContent.value))
-
-const editorOptions = computed(() => ({
-  readOnly: fileLoading.value || deleting.value,
-  automaticLayout: true,
-  minimap: { enabled: false },
-  fontSize: 13,
-  tabSize: 2,
-  scrollBeyondLastLine: false,
-}))
+const dirty = computed(
+  () =>
+    selectedPath.value !== '' &&
+    (isNewFile.value || content.value !== originalContent.value),
+)
 
 async function loadTree() {
   treeError.value = ''
@@ -65,7 +74,7 @@ function nameOf(path: string): string {
 
 async function openFile(entry: ScriptEntry) {
   if (entry.is_dir) return
-  if (!await mayLeave()) return
+  if (!(await mayLeave())) return
   const requestId = ++fileRequest
   fileError.value = ''
   fileLoading.value = true
@@ -77,7 +86,9 @@ async function openFile(entry: ScriptEntry) {
     content.value = text
     originalContent.value = text
   } catch (err) {
-    if (requestId === fileRequest) fileError.value = err instanceof ApiError ? err.message : '加载脚本内容失败'
+    if (requestId === fileRequest)
+      fileError.value =
+        err instanceof ApiError ? err.message : '加载脚本内容失败'
   } finally {
     if (requestId === fileRequest) fileLoading.value = false
   }
@@ -91,7 +102,7 @@ async function startNewFile() {
     fileError.value = `脚本已存在: ${path}`
     return
   }
-  if (!await mayLeave()) return
+  if (!(await mayLeave())) return
   fileRequest += 1
   fileLoading.value = false
   fileError.value = ''
@@ -128,8 +139,16 @@ async function saveCurrent(): Promise<boolean> {
 }
 
 async function deleteCurrent() {
-  if (!selectedPath.value || isNewFile.value || busy.value || fileLoading.value) return
-  if (!await confirmAction(`删除脚本 ${selectedPath.value} 后无法恢复，未保存的修改也会丢失。`, '确认删除', '删除脚本')) return
+  if (!selectedPath.value || isNewFile.value || busy.value || fileLoading.value)
+    return
+  if (
+    !(await confirmAction(
+      `删除脚本 ${selectedPath.value} 后无法恢复，未保存的修改也会丢失。`,
+      '确认删除',
+      '删除脚本',
+    ))
+  )
+    return
   deleting.value = true
   fileError.value = ''
   try {
@@ -156,60 +175,88 @@ onMounted(() => {
 <template>
   <div class="panel">
     <div class="editor-layout">
-        <section class="tree-pane">
-          <div class="tree-header">
-            <h2>lua_scripts</h2>
-            <button class="btn" type="button" :disabled="treeLoading" @click="loadTree">刷新</button>
-          </div>
-          <p v-if="treeError" class="error">{{ treeError }}</p>
-          <ul class="tree">
-            <li
-              v-for="entry in scripts"
-              :key="entry.path"
-              :class="{ dir: entry.is_dir, active: entry.path === selectedPath }"
-              :style="{ paddingLeft: `${depthOf(entry.path) * 16 + 8}px` }"
-              @click="openFile(entry)"
-            >
-              <span class="icon">{{ entry.is_dir ? '📁' : '📄' }}</span>
-              <span class="name">{{ nameOf(entry.path) }}</span>
-            </li>
-            <li v-if="scripts.length === 0" class="empty">暂无脚本文件</li>
-          </ul>
-          <div class="new-file">
-            <input
-              v-model="newPathInput"
-              type="text"
-              class="mono"
-              placeholder="新脚本路径，如 my_script.lua"
-              @keyup.enter="startNewFile"
-            />
-            <button class="btn btn-primary" type="button" @click="startNewFile">新建</button>
-          </div>
-        </section>
+      <section class="tree-pane">
+        <div class="tree-header">
+          <h2>lua_scripts</h2>
+          <button
+            class="btn"
+            type="button"
+            :disabled="treeLoading"
+            @click="loadTree"
+          >
+            刷新
+          </button>
+        </div>
+        <p v-if="treeError" class="error">{{ treeError }}</p>
+        <ul class="tree">
+          <li
+            v-for="entry in scripts"
+            :key="entry.path"
+            :class="{ dir: entry.is_dir, active: entry.path === selectedPath }"
+            :style="{ paddingLeft: `${depthOf(entry.path) * 16 + 8}px` }"
+            @click="openFile(entry)"
+          >
+            <span class="icon">{{ entry.is_dir ? '📁' : '📄' }}</span>
+            <span class="name">{{ nameOf(entry.path) }}</span>
+          </li>
+          <li v-if="scripts.length === 0" class="empty">暂无脚本文件</li>
+        </ul>
+        <div class="new-file">
+          <input
+            v-model="newPathInput"
+            type="text"
+            class="mono"
+            placeholder="新脚本路径，如 my_script.lua"
+            @keyup.enter="startNewFile"
+          />
+          <button class="btn btn-primary" type="button" @click="startNewFile">
+            新建
+          </button>
+        </div>
+      </section>
 
-        <section class="editor-pane">
-          <template v-if="selectedPath">
-            <div class="editor-header">
-              <span class="mono path">{{ selectedPath }}</span>
-              <span v-if="isNewFile" class="badge">未保存的新文件</span>
-              <span v-else-if="dirty" class="badge">已修改</span>
-            </div>
-            <p v-if="fileError" class="error">{{ fileError }}</p>
-            <MonacoEditor
-              v-model:value="content"
-              class="code-editor"
-              language="lua"
-              theme="vs-dark"
-              height="480px"
-              :options="editorOptions"
-            />
-            <div class="actions">
-              <button class="btn btn-primary" :disabled="busy || fileLoading || !dirty" @click="saveCurrent">{{ saving ? '保存中…' : '保存' }}</button>
-              <button class="btn btn-danger" :disabled="isNewFile || busy || fileLoading" @click="deleteCurrent">{{ deleting ? '删除中…' : '删除' }}</button>
-            </div>
-          </template>
-          <p v-else class="empty">从左侧选择一个脚本文件，或新建一个</p>
-        </section>
+      <section class="editor-pane">
+        <template v-if="selectedPath">
+          <div class="editor-header">
+            <span class="mono path">{{ selectedPath }}</span>
+            <span v-if="isNewFile" class="badge">未保存的新文件</span>
+            <span v-else-if="dirty" class="badge">已修改</span>
+          </div>
+          <p v-if="fileError" class="error">{{ fileError }}</p>
+          <p class="editor-label">
+            Lua 源代码 · Ctrl / ⌘ + Space 补全 · Ctrl / ⌘ + F 查找
+          </p>
+          <LuaEditor
+            :key="selectedPath"
+            v-model="content"
+            :readonly="fileLoading || deleting"
+          />
+          <div class="editor-status">
+            <span>Lua / UTF-8</span
+            ><span
+              >{{ content.split('\n').length }} 行 ·
+              {{ content.length }} 字符</span
+            >
+          </div>
+          <div class="actions">
+            <button
+              class="btn btn-primary"
+              :disabled="busy || fileLoading || !dirty"
+              @click="saveCurrent"
+            >
+              {{ saving ? '保存中…' : '保存' }}
+            </button>
+            <button
+              class="btn btn-danger"
+              :disabled="isNewFile || busy || fileLoading"
+              @click="deleteCurrent"
+            >
+              {{ deleting ? '删除中…' : '删除' }}
+            </button>
+          </div>
+        </template>
+        <p v-else class="empty">从左侧选择一个脚本文件，或新建一个</p>
+      </section>
     </div>
   </div>
 </template>

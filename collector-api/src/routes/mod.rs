@@ -13,6 +13,7 @@ mod ws;
 use salvo::Router;
 
 pub(crate) fn root_router(management: std::sync::Arc<crate::management::Management>) -> Router {
+    let web_root = crate::static_files::web_root(&management.config);
     let v1 = Router::new()
         .path("v1")
         .hoop(crate::middleware::inject::InjectManagement(management))
@@ -28,7 +29,7 @@ pub(crate) fn root_router(management: std::sync::Arc<crate::management::Manageme
     #[cfg(target_os = "linux")]
     let v1 = v1.push(system::router());
     let v1 = v1.push(Router::with_path("{**path}").goal(api_not_found));
-    Router::new().push(v1).push(crate::static_files::router())
+    Router::new().push(v1).push(crate::static_files::router(web_root))
 }
 
 /// Unknown API paths must not fall through to the frontend HTML page.

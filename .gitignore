@@ -33,3 +33,6 @@ config.tar.gz
 
 # 项目图标上传目录
 logo/
+
+# Frontend build output (served from disk, never embedded)
+/config/web/

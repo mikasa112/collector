@@ -35,7 +35,7 @@ function fixture(name, overrides = {}) {
   const { descriptor } = parse(fs.readFileSync(filename, 'utf8'))
   const compiled = compileScript(descriptor, { id: name })
   const component = evaluate(compiled.content, {
-    '../api': api, '../composables/interaction': interaction, 'monaco-editor-vue3': {},
+    '../api': api, '../composables/interaction': interaction,
   }).default
   component.render = () => null
   const app = renderer.createApp(component)
@@ -336,5 +336,27 @@ test('dangerous control actions need confirmation; cancel sends nothing', async 
     f.state.pSet = 42
     await f.state.sendPSet()
     assert.deepEqual(writes[1], [4005, 42])
+  } finally { f.close() }
+})
+
+test('monitor pagination resets on filtering and clamps when incoming data shrinks', async () => {
+  const f = fixture('Monitor')
+  try {
+    f.state.points = Array.from({ length: 61 }, (_, id) => ({ id, key: `point_${id}`, name: `Point ${id}`, value: id }))
+    await vue.nextTick()
+    assert.equal(f.state.pageCount, 3)
+    f.state.page = 3
+    assert.equal(f.state.pagedPoints.length, 11)
+    f.state.filter = 'point_60'
+    await vue.nextTick()
+    assert.equal(f.state.page, 1)
+    assert.equal(f.state.pagedPoints[0].id, 60)
+    f.state.filter = ''
+    await vue.nextTick()
+    f.state.page = 3
+    f.state.points = f.state.points.slice(0, 10)
+    await vue.nextTick()
+    assert.equal(f.state.page, 1)
+    assert.equal(f.state.pagedPoints.length, 10)
   } finally { f.close() }
 })
