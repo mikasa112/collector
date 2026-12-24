@@ -11,6 +11,10 @@
       "enable": true,
       "path": "lua_scripts"
     },
+    "control": {
+      "enable": true,
+      "conf_path": "./config/control/廊坊微网二期.json"
+    },
     "modbus_server": {
       "enable": false,
       "host": "0.0.0.0",
@@ -33,10 +37,10 @@
         "type": "PCS",
         "com_type": "ModbusTCP",
         "register_file": "./config/pcs/PCS_英博_125.xlsx",
-        "interval": 2000,
+        "interval": 5000,
         "timeout": 2000,
-        "ip": "127.0.0.1",
-        "port": 10000,
+        "ip": "192.168.1.200",
+        "port": 502,
         "slave": 1
       }
     }

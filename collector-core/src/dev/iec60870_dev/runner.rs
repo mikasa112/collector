@@ -8,7 +8,7 @@ use collector_iec60870::{
 };
 use tokio::sync::{mpsc, watch};
 use tokio::time;
-use tracing::{debug, info, warn};
+use tracing::{debug, warn};
 
 use crate::center::data_center;
 use crate::config::iec104_conf::{Iec104Config, PointKind, build_monitor_index};
@@ -18,6 +18,7 @@ use crate::dev::{LifecycleState, state::SharedState};
 
 use super::downlink::{ControlIndex, PendingSelects, dispatch_command, notify_command_confirm};
 use crate::dev::reconnect::{ReconnectPolicy, Reconnector};
+use crate::dev::write_log::WriteLog;
 
 /// 连接保持超过该时长才视为"稳定"并重置重连退避，防止对端反复秒断时高频重连。
 const STABLE_AFTER: Duration = Duration::from_secs(30);
@@ -100,6 +101,7 @@ impl Iec60870Runner {
         self.set_comm_fault(false);
 
         let mut health = time::interval(HEALTH_CHECK_INTERVAL);
+        let mut wlog = WriteLog::default();
         // 间隔为0表示只在连接建立后召唤一次
         let mut cycle = (!self.config.interval.is_zero()).then(|| {
             time::interval_at(
@@ -141,8 +143,7 @@ impl Iec60870Runner {
                         self.state.store(&self.id, LifecycleState::Stopped);
                         return Ok(());
                     };
-                    let items: Vec<String> = entries.iter().map(|e| format!("{:?}: {}", e.point, e.value)).collect();
-                    info!("[{}] ↓: {}", self.id, items.join(", "));
+                    wlog.record(&self.id, &entries, |p| format!("{p:?}"));
                     for entry in &entries {
                         let Some(cfg) = control.resolve(&entry.point) else {
                             warn!("[{}] 未找到控制点配置, 忽略IEC104下发: {:?}", self.id, entry.point);

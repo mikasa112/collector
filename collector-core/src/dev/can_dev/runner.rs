@@ -19,6 +19,7 @@ use crate::dev::{LifecycleState, dev_config::CanDeviceConfig, state::SharedState
 
 use super::downlink::{FrameBinding, WritePlan, build_frame_map, build_name_map, build_point_map};
 use crate::dev::reconnect::{ReconnectPolicy, Reconnector};
+use crate::dev::write_log::WriteLog;
 
 pub(super) struct CanRunner {
     pub(super) id: String,
@@ -181,6 +182,7 @@ impl CanRunner {
         let mut last_rx_at = connected_at;
         let mut ticker = time::interval(self.config.interval);
         let mut ext_cache = ExtSignalCache::default();
+        let mut wlog = WriteLog::default();
 
         loop {
             tokio::select! {
@@ -200,8 +202,7 @@ impl CanRunner {
                         self.set_comm_fault(true);
                         return Ok(());
                     };
-                    let items: Vec<String> = entries.iter().map(|e| format!("{}: {}", resolve_signal_name(&e.point, point_map), e.value)).collect();
-                    info!("[{}] ↓: {}", self.id, items.join(", "));
+                    wlog.record(&self.id, &entries, |p| resolve_signal_name(p, point_map).to_owned());
                     let plan =
                         WritePlan::build(entries, point_map, name_map, frame_map, &self.id);
                     if plan.is_empty() {

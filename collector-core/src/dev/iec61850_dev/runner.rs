@@ -16,6 +16,7 @@ use crate::dev::{LifecycleState, state::SharedState};
 use super::downlink::{ControlIndex, Verification, command_value, confirm, describe, execute};
 use super::session::Session;
 use crate::dev::reconnect::{ReconnectPolicy, Reconnector};
+use crate::dev::write_log::WriteLog;
 
 /// 连接保持超过该时长才视为"稳定"并重置重连退避，防止对端反复秒断时高频重连。
 const STABLE_AFTER: Duration = Duration::from_secs(30);
@@ -134,6 +135,7 @@ impl Iec61850Runner {
         }
 
         let mut health = time::interval(HEALTH_CHECK_INTERVAL);
+        let mut wlog = WriteLog::default();
         let start = time::Instant::now();
         let mut due: Vec<time::Instant> =
             session.schedule.iter().map(|s| start + s.every).collect();
@@ -184,8 +186,7 @@ impl Iec61850Runner {
                         self.state.store(&self.id, LifecycleState::Stopped);
                         return Ok(());
                     };
-                    let items: Vec<String> = entries.iter().map(|e| format!("{:?}: {}", e.point, e.value)).collect();
-                    info!("[{}] ↓: {}", self.id, items.join(", "));
+                    wlog.record(&self.id, &entries, |p| format!("{p:?}"));
                     for entry in &entries {
                         if self.send_one(session, control, entry, stop_rx).await? {
                             return Ok(());

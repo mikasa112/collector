@@ -8,7 +8,7 @@ use tokio_modbus::Slave;
 use tokio_modbus::client::{Context, rtu, tcp};
 use tokio_modbus::prelude::SlaveContext;
 use tokio_serial::{DataBits, Parity};
-use tracing::{info, warn};
+use tracing::warn;
 
 use crate::center::data_center;
 use crate::config::modbus_conf::{ModbusConfig, ModbusConfigs};
@@ -22,6 +22,7 @@ use crate::dev::{LifecycleState, state::SharedState};
 
 use super::error::ModbusDevError;
 use crate::dev::reconnect::{ReconnectPolicy, Reconnector};
+use crate::dev::write_log::WriteLog;
 
 /// 连续读取失败（含超时）达到该阈值即判定连接不可用，触发重连
 const MAX_READ_FAILURES: u32 = 3;
@@ -249,6 +250,7 @@ impl ModbusRunner {
         let read_interval = self.read_interval(blocks.block_count());
 
         let mut reader = ReadCursor::new(blocks.block_count());
+        let mut wlog = WriteLog::default();
         let mut ticker = time::interval(read_interval);
         ticker.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
 
@@ -268,7 +270,7 @@ impl ModbusRunner {
                         return SessionEnd::Detached;
                     };
                     match self
-                        .apply_write_batch(ctx, &maps, stop_rx, entries, write_interval)
+                        .apply_write_batch(ctx, &maps, stop_rx, entries, write_interval, &mut wlog)
                         .await
                     {
                         Ok(WriteOutcome::Completed) => {}
@@ -303,12 +305,9 @@ impl ModbusRunner {
         stop_rx: &mut watch::Receiver<bool>,
         entries: Vec<DownDataPoint>,
         interval: Duration,
+        wlog: &mut WriteLog,
     ) -> Result<WriteOutcome, ModbusDevError> {
-        let items: Vec<String> = entries
-            .iter()
-            .map(|e| format!("{}: {}", resolve_name(&e.point, maps.cfg_map), e.value))
-            .collect();
-        info!("[{}] ↓: {}", self.id, items.join(", "));
+        wlog.record(&self.id, &entries, |p| resolve_name(p, maps.cfg_map).to_owned());
         let plan = WritePlan::build(entries, maps.cfg_map, maps.key_map, maps.name_map, &self.id);
         plan.apply(ctx, self.timeout(), stop_rx, interval).await
     }
