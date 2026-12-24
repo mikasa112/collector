@@ -154,6 +154,8 @@ pub struct StatusView {
     pub cmd_last_error: u32,
     pub config_version: u32,
     pub rated_p_kw: f64,
+    /// 是否配置了关口电表。没有时防逆流、一次调频、需量控制不可用。
+    pub has_grid_meter: bool,
     pub auto_permitted: bool,
     pub auto_blockers: Vec<String>,
     pub units: Vec<UnitView>,
@@ -215,6 +217,7 @@ pub async fn status(depot: &mut Depot) -> ApiResult<ObjResponse<StatusView>> {
         cmd_last_error: c.cmd_last_error,
         config_version: s.config_version,
         rated_p_kw: s.rated_p_kw,
+        has_grid_meter: s.grid.is_some(),
         auto_permitted: s.auto_permitted,
         auto_blockers: s.auto_blockers.clone(),
         units: s

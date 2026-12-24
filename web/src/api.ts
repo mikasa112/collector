@@ -324,6 +324,8 @@ export interface ControlStatus {
   cmd_last_error: number
   config_version: number
   rated_p_kw: number
+  /** 是否配置了关口电表；没有时防逆流、一次调频、需量控制不可用 */
+  has_grid_meter: boolean
   auto_permitted: boolean
   auto_blockers: string[]
   units: ControlUnit[]

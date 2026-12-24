@@ -400,6 +400,27 @@ pub fn check_state(point: WritePoint, state: &StationState) -> Result<(), String
     Ok(())
 }
 
+/// 依赖关口电表的写入：未配置并网点时拒绝，避免“已接受”却永远不起作用。
+///
+/// 只拒绝“投入”和“生效”方向：退出功能、清零上限、切换到其他策略仍然允许，
+/// 以便清理旧数据（例如从有电表的配置改成无电表后，已保存的投退状态可以被关掉）。
+pub fn check_grid_meter(point: WritePoint, value: f64, state: &StationState) -> Result<(), String> {
+    if state.grid.is_some() {
+        return Ok(());
+    }
+    let needs_meter = match point {
+        WritePoint::AntirefluxEnable | WritePoint::PfrEnable => value != 0.0,
+        WritePoint::DemandLimit => value > 0.0,
+        WritePoint::AutoStrategy => value == f64::from(crate::planner::strategy::DEMAND),
+        _ => false,
+    };
+    if needs_meter {
+        Err("未配置关口电表，该功能无法工作".into())
+    } else {
+        Ok(())
+    }
+}
+
 /// 读取运行时状态做准入判断的策略对象，安装到 `CommandService`。
 ///
 /// 只拦截目标为 `emu` 的命令；写真实设备的命令原样放行（它们的权限由各设备自身负责，
@@ -436,6 +457,8 @@ impl AdmissionPolicy for EmuAdmission {
         }
         check_value(point, value, &state)
             .map_err(|e| CommandError::Invalid(format!("{}: {e}", point.key())))?;
+        check_grid_meter(point, value, &state)
+            .map_err(|e| CommandError::Rejected(format!("{}: {e}", point.key())))?;
         check_permission(point, origin, &state)
             .map_err(|e| CommandError::Rejected(format!("{}: {e}", point.key())))?;
         // 急停任何时候都放行：状态检查只针对其他命令。

@@ -225,11 +225,28 @@ fn idle_units_go_to_standby_after_hold_and_wake_on_demand() {
 
 #[test]
 fn standby_keeps_one_unit_running_for_pfr_or_antireflux() {
-    let mut r = full_rig(2, json!({}));
+    // 保留运行单元只在有关口电表时才有意义（调频、防逆流要靠它动作）。
+    let units = (1..=2)
+        .map(|i| full_unit(&format!("u{i}"), &format!("d{i}")))
+        .collect();
+    let mut cfg = config_with(units, json!({}));
+    cfg.standby_hold_ms = 1000;
+    cfg.grid = Some(
+        serde_json::from_value(json!({"device": "meter", "p": "gp", "freq": "hz", "sign_confirmed": true}))
+            .unwrap(),
+    );
+    let mut r = Rig::new(cfg);
+    r.write(WritePoint::PowerRamp, 0.0, 0);
+    for d in ["d1", "d2"] {
+        r.sim.unit(d, 0.0, true);
+        r.sim.set(d, &[("gm", 0.0)]);
+    }
+    r.sim.set("meter", &[("gp", -50.0), ("hz", 50.0)]);
     r.step(0);
     r.write(WritePoint::StandbyEnable, 1.0, 0);
     r.write(WritePoint::PfrEnable, 1.0, 0);
     r.step(100);
+    r.sim.set("meter", &[("gp", -50.0), ("hz", 50.0)]);
     let (st, out) = r.step(1200);
     let m = sent(&out);
     let n = ["d1", "d2"]
@@ -238,6 +255,19 @@ fn standby_keeps_one_unit_running_for_pfr_or_antireflux() {
         .count();
     assert_eq!(n, 1);
     assert_eq!(st.control.standby_units, 1);
+}
+
+#[test]
+fn without_grid_meter_standby_does_not_keep_a_unit_for_pfr() {
+    // 无电表时一次调频不会动作（且入口已拒绝投入）；即使旧数据里保存着投入状态，
+    // 也不应为它保留运行单元。
+    let mut r = full_rig(2, json!({}));
+    r.step(0);
+    r.write(WritePoint::StandbyEnable, 1.0, 0);
+    r.write(WritePoint::PfrEnable, 1.0, 0);
+    r.step(100);
+    let (st, _) = r.step(1200);
+    assert_eq!(st.control.standby_units, 2);
 }
 
 #[test]

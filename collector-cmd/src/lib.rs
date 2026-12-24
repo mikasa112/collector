@@ -222,10 +222,21 @@ pub async fn cmd() {
     // 创建统一的关闭管理器
     let shutdown = ShutdownManager::new();
 
-    // 管理 API 使用 SQLite，独立于设备和脚本生命周期初始化。
-    init_database(DatabaseConfig::default())
-        .await
-        .expect("数据库初始化失败");
+    // 管理 API 使用 SQLite，独立于设备和脚本生命周期初始化。数据库默认放在配置文件旁边，
+    // 不随进程从哪个目录启动而变化；首次启动时建表并创建初始管理员。
+    let db_config = DatabaseConfig::locate(std::path::Path::new(&args.config));
+    let pool = match init_database(db_config).await {
+        Ok(pool) => pool,
+        Err(e) => {
+            error!("数据库初始化失败: {}", e);
+            return;
+        }
+    };
+    if let Err(e) = collector_api::bootstrap::bootstrap(&pool).await {
+        error!("初始化管理员账号失败: {}", e);
+        close_database().await;
+        return;
+    }
 
     let known_devices: HashSet<String> = project.project.devices.keys().cloned().collect();
     let devices = std::mem::take(&mut project.project.devices);

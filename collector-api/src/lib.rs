@@ -5,6 +5,7 @@ use tracing::info;
 use crate::routes::root_router;
 
 pub(crate) mod application;
+pub mod bootstrap;
 pub(crate) mod core;
 pub(crate) mod dao;
 pub(crate) mod handlers;

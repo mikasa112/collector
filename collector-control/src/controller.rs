@@ -883,7 +883,8 @@ impl Controller {
             && !c.protect_latched
             && !self.forced_zero();
         let standby_enable = c.standby_enable;
-        let keep_one = c.pfr_enable || c.antireflux_enable;
+        // 一次调频、防逆流需要随时能出力，保留一台运行；没有关口电表时它们不会动作，无需保留。
+        let keep_one = (c.pfr_enable || c.antireflux_enable) && station.grid.is_some();
         let standby_ids: Vec<usize> = (0..n).filter(|&i| self.units[i].standby_by_emu).collect();
 
         if !station_ok {

@@ -142,6 +142,9 @@ defineExpose({ send, sendPSet, refresh })
         <div class="kv wide"><span>最近命令</span><b>{{ lastCommand }}</b></div>
       </div>
 
+      <p v-if="!status.has_grid_meter" class="hint">
+        未配置关口电表：防逆流、一次调频、需量控制不可用，并网点数据失效也不会触发安全清零。
+      </p>
       <p v-if="!status.auto_permitted" class="hint">
         自动控制被阻碍：{{ status.auto_blockers.join('；') || '未知' }}
       </p>
@@ -184,7 +187,7 @@ defineExpose({ send, sendPSet, refresh })
         <button class="btn" :class="{ active: status.mode === 0 }" type="button" @click="send(4101, 0, '切到手动')">手动</button>
         <button class="btn" :class="{ active: status.mode === 1 }" type="button" @click="send(4101, 1, '切到自动')">自动</button>
         <select :value="status.auto_strategy" aria-label="自动策略" @change="send(4102, Number(($event.target as HTMLSelectElement).value), '设置自动策略')">
-          <option v-for="s in STRATEGIES" :key="s.value" :value="s.value">{{ s.label }}</option>
+          <option v-for="s in STRATEGIES" :key="s.value" :value="s.value" :disabled="s.value === 3 && !status.has_grid_meter">{{ s.label }}{{ s.value === 3 && !status.has_grid_meter ? '（需关口电表）' : '' }}</option>
         </select>
       </div>
       <form class="row" @submit.prevent="sendPSet">
@@ -195,8 +198,8 @@ defineExpose({ send, sendPSet, refresh })
       </form>
       <div class="row">
         <span class="label">功能</span>
-        <button class="btn" :class="{ active: status.antireflux_enable }" type="button" @click="send(5101, status.antireflux_enable ? 0 : 1, status.antireflux_enable ? '退出防逆流' : '投入防逆流')">防逆流</button>
-        <button class="btn" :class="{ active: status.pfr_enable }" type="button" @click="send(5102, status.pfr_enable ? 0 : 1, status.pfr_enable ? '退出一次调频' : '投入一次调频')">一次调频</button>
+        <button class="btn" :class="{ active: status.antireflux_enable }" type="button" :disabled="!status.has_grid_meter && !status.antireflux_enable" :title="status.has_grid_meter ? '' : '未配置关口电表'" @click="send(5101, status.antireflux_enable ? 0 : 1, status.antireflux_enable ? '退出防逆流' : '投入防逆流')">防逆流</button>
+        <button class="btn" :class="{ active: status.pfr_enable }" type="button" :disabled="!status.has_grid_meter && !status.pfr_enable" :title="status.has_grid_meter ? '' : '未配置关口电表'" @click="send(5102, status.pfr_enable ? 0 : 1, status.pfr_enable ? '退出一次调频' : '投入一次调频')">一次调频</button>
         <button class="btn" :class="{ active: status.agc_enable }" type="button" @click="send(5103, status.agc_enable ? 0 : 1, status.agc_enable ? '退出 AGC' : '投入 AGC')">AGC</button>
         <button class="btn" :class="{ active: status.avc_enable }" type="button" @click="send(5104, status.avc_enable ? 0 : 1, status.avc_enable ? '退出 AVC' : '投入 AVC')">AVC</button>
         <button class="btn" :class="{ active: status.standby_enable }" type="button" @click="send(4020, status.standby_enable ? 0 : 1, status.standby_enable ? '关闭自动待机' : '开启自动待机')">自动待机</button>

@@ -261,3 +261,64 @@ fn agc_target_still_subject_to_antireflux() {
     assert!(st.control.agc_active);
     assert!((st.control.target_p.unwrap() - 40.0).abs() < 1e-6);
 }
+
+// ---------------------------------------------------------------- 没有关口电表
+
+fn sample_of(cfg: ControlConfig) -> collector_control::model::StationState {
+    let center = collector_core::center::DataCenter::new(1);
+    collector_control::input::Sampler::new(std::sync::Arc::new(cfg))
+        .sample(&center, std::time::Instant::now())
+}
+
+#[test]
+fn without_grid_meter_meter_dependent_writes_are_rejected_at_entry() {
+    use collector_control::command::check_grid_meter;
+    let st = sample_of(config(1)); // 不配 grid
+    assert!(st.grid.is_none());
+    let rejected = |p, v| check_grid_meter(p, v, &st).is_err();
+    // 投入、生效方向拒绝
+    assert!(rejected(WritePoint::AntirefluxEnable, 1.0));
+    assert!(rejected(WritePoint::PfrEnable, 1.0));
+    assert!(rejected(WritePoint::DemandLimit, 300.0));
+    assert!(rejected(WritePoint::AutoStrategy, 3.0));
+    // 退出、清零、其他策略允许（用于清理旧的已保存状态）
+    assert!(!rejected(WritePoint::AntirefluxEnable, 0.0));
+    assert!(!rejected(WritePoint::PfrEnable, 0.0));
+    assert!(!rejected(WritePoint::DemandLimit, 0.0));
+    assert!(!rejected(WritePoint::AutoStrategy, 2.0));
+    // 不依赖电表的写入不受影响
+    assert!(!rejected(WritePoint::PSet, 50.0));
+    assert!(!rejected(WritePoint::AgcEnable, 1.0));
+}
+
+#[test]
+fn with_grid_meter_nothing_is_rejected_by_the_meter_check() {
+    use collector_control::command::check_grid_meter;
+    let st = sample_of(grid_config(json!({})));
+    for (p, v) in [
+        (WritePoint::AntirefluxEnable, 1.0),
+        (WritePoint::PfrEnable, 1.0),
+        (WritePoint::DemandLimit, 300.0),
+        (WritePoint::AutoStrategy, 3.0),
+    ] {
+        assert!(check_grid_meter(p, v, &st).is_ok(), "{p:?}");
+    }
+}
+
+#[test]
+fn admission_rejects_pfr_without_meter_with_clear_reason() {
+    use collector_core::command::{AdmissionPolicy, Command, CommandError, Origin};
+    use collector_core::core::point::{DownDataPoint, Val};
+    let mut st = sample_of(config(1));
+    st.control.ready = true;
+    let (_tx, rx) = tokio::sync::watch::channel(std::sync::Arc::new(st));
+    let policy = collector_control::command::EmuAdmission::new(rx);
+    let cmd = Command {
+        device: "emu".into(),
+        point: DownDataPoint::by_id(5102, Val::F64(1.0)),
+    };
+    match policy.check(Origin::Api, &cmd) {
+        Err(CommandError::Rejected(msg)) => assert!(msg.contains("关口电表"), "{msg}"),
+        other => panic!("应拒绝: {other:?}"),
+    }
+}
