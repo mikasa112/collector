@@ -6,8 +6,8 @@ use tracing::error;
 
 use crate::{
     config::{
-        optional_shared_str, required_f64, required_shared_str, required_str,
-        required_usize_integerish,
+        optional_shared_str, parse_optional_column, required_f64, required_shared_str,
+        required_str, required_usize_integerish,
     },
     core::point::{
         Bits, DataPoint, MetaCache, PointId, PointMeta, Translator, Val, WarnLevel, Words,
@@ -354,14 +354,13 @@ impl ModbusConfig {
             .and_then(|cell| cell.get_string())
             .and_then(|str| Translator::try_from(str).ok());
         let trans = trans.map(Arc::new);
-        let status_words = row
-            .get(14)
-            .and_then(|it| it.get_string().and_then(|str| Words::try_from(str).ok()));
-        let status_words = status_words.map(Arc::new);
-        let warn_bits = row
-            .get(15)
-            .and_then(|it| it.get_string().and_then(|str| Bits::try_from(str).ok()));
-        let warn_bits = warn_bits.map(Arc::new);
+        let point = format!("{}({})", key, name);
+        let status_words = parse_optional_column("Modbus", &point, "状态字", row, 14, |s| {
+            Words::try_from(s)
+        });
+        let warn_bits = parse_optional_column("Modbus", &point, "告警位", row, 15, |s| {
+            Bits::try_from(s)
+        });
         // 索引19：告警等级，追加在重复次数(16)/地址步长(17)/序号步长(18)之后
         let level = row
             .get(19)

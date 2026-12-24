@@ -5,8 +5,8 @@ use calamine::{Data, DataType, HeaderRow, Reader, Xlsx, open_workbook};
 
 use crate::{
     config::{
-        optional_shared_str, required_f64, required_hex, required_shared_str, required_str,
-        required_usize_integerish,
+        optional_shared_str, parse_optional_column, required_f64, required_hex,
+        required_shared_str, required_str, required_usize_integerish,
     },
     core::point::{Bits, DataPoint, MetaCache, PointMeta, Translator, Val, Words},
 };
@@ -296,22 +296,19 @@ impl CanSignalConfig {
             .map_err(|err| CanConfParseError::invalid_field(ENTITY, "偏移", err))?;
         let unit = optional_shared_str(row, 10);
         let invalid_val = optional_shared_str(row, 11).and_then(|it| it.parse::<u32>().ok());
-        let enum_values = row
-            .get(12)
-            .and_then(|it| it.get_string().and_then(|str| Words::try_from(str).ok()));
-        let enum_values = enum_values.map(Arc::new);
-        let remark = optional_shared_str(row, 13);
         let key = required_shared_str(row, 14, "键")
             .map_err(|err| CanConfParseError::invalid_field(ENTITY, "键", err))?;
+        let point = format!("{}({})", key, name);
+        let enum_values =
+            parse_optional_column("CAN", &point, "枚举值", row, 12, |s| Words::try_from(s));
+        let remark = optional_shared_str(row, 13);
         let trans = row
             .get(15)
             .and_then(|cell| cell.get_string())
             .and_then(|str| Translator::try_from(str).ok());
         let trans = trans.map(Arc::new);
-        let enum_bits = row
-            .get(16)
-            .and_then(|it| it.get_string().and_then(|str| Bits::try_from(str).ok()));
-        let enum_bits = enum_bits.map(Arc::new);
+        let enum_bits =
+            parse_optional_column("CAN", &point, "枚举位", row, 16, |s| Bits::try_from(s));
         Ok(Self {
             meta: Default::default(),
             id,

@@ -342,3 +342,117 @@ pub(crate) fn required_hex(row: &[Data], idx: usize, field: &str) -> Result<u32,
     let str = str.strip_prefix("0x").unwrap_or(str);
     u32::from_str_radix(str, 16).map_err(|_| anyhow::Error::msg(format!("{field}格式错误")))
 }
+
+/// 解析可选的状态字/告警位列：留空返回 `None`；有内容但解析失败时记录 WARN 并返回 `None`。
+///
+/// 这类列写错（如告警位不足 16 行、缺少竖线）如果静默丢弃，该点位的状态或告警会在运行时
+/// 悄悄消失；统一在这里告警，并带上协议与点位信息，便于对照点表修正。
+pub(crate) fn parse_optional_column<T>(
+    protocol: &str,
+    point: &str,
+    field: &str,
+    row: &[Data],
+    idx: usize,
+    parse: impl FnOnce(&str) -> Result<T, anyhow::Error>,
+) -> Option<Arc<T>> {
+    let text = row.get(idx)?.get_string()?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    match parse(text) {
+        Ok(v) => Some(Arc::new(v)),
+        Err(err) => {
+            tracing::warn!("{protocol}点表点位 {point} 的 {field} 解析失败, 已忽略: {err}");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::point::Bits;
+    use std::sync::{Arc as StdArc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
+    /// 捕获 tracing 的 WARN 消息，验证解析失败确实有日志。
+    struct Capture(StdArc<Mutex<Vec<String>>>);
+
+    struct Message(String);
+    impl Visit for Message {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if field.name() == "message" {
+                self.0 = format!("{value:?}");
+            }
+        }
+    }
+
+    impl Subscriber for Capture {
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &Event<'_>) {
+            let mut msg = Message(String::new());
+            event.record(&mut msg);
+            self.0.lock().unwrap().push(msg.0);
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    fn warn_logs(f: impl FnOnce()) -> Vec<String> {
+        let logs = StdArc::new(Mutex::new(Vec::new()));
+        tracing::subscriber::with_default(Capture(logs.clone()), f);
+        logs.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn malformed_alarm_bits_are_reported_not_silently_dropped() {
+        let row = vec![Data::String("只有一行".into())];
+        let logs = warn_logs(|| {
+            let v =
+                parse_optional_column("Modbus", "faultW1(故障字1)", "告警位", &row, 0, |s| {
+                    Bits::try_from(s)
+                });
+            assert!(v.is_none());
+        });
+        assert_eq!(logs.len(), 1, "应当输出一条 WARN: {logs:?}");
+        assert!(logs[0].contains("Modbus"), "{logs:?}");
+        assert!(logs[0].contains("faultW1(故障字1)"), "{logs:?}");
+        assert!(logs[0].contains("告警位"), "{logs:?}");
+        assert!(logs[0].contains("expected 16 values"), "{logs:?}");
+    }
+
+    #[test]
+    fn blank_cell_is_not_reported() {
+        let row = vec![Data::String("  ".into())];
+        let logs = warn_logs(|| {
+            assert!(
+                parse_optional_column("Modbus", "x", "告警位", &row, 0, |s| Bits::try_from(s))
+                    .is_none()
+            );
+        });
+        assert!(logs.is_empty(), "{logs:?}");
+    }
+
+    #[test]
+    fn valid_column_parses() {
+        let mut lines = vec!["保留|reserved|0".to_string(); 16];
+        lines[0] = "过流|overcurrent|2".into();
+        let row = vec![Data::String(lines.join("\n"))];
+        let logs = warn_logs(|| {
+            let bits =
+                parse_optional_column("Modbus", "x", "告警位", &row, 0, |s| Bits::try_from(s))
+                    .expect("应当解析成功");
+            assert_eq!(&*bits.bits[0].zh, "过流");
+        });
+        assert!(logs.is_empty(), "{logs:?}");
+    }
+}

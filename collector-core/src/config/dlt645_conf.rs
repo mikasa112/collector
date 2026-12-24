@@ -3,7 +3,9 @@ use collector_dlt645::{DataIdentifier, DiSpec, MeterAddress, spec_for};
 use std::sync::Arc;
 
 use crate::{
-    config::{optional_shared_str, required_f64, required_hex, required_shared_str},
+    config::{
+        optional_shared_str, parse_optional_column, required_f64, required_hex, required_shared_str,
+    },
     core::point::{
         Bits, DataPoint, MetaCache, PointId, PointMeta, Translator, Val, WarnLevel, Words,
     },
@@ -97,8 +99,13 @@ impl Dlt645Config {
             .and_then(|cell| cell.get_string())
             .and_then(|str| Translator::try_from(str).ok())
             .map(Arc::new);
-        let status_words = parse_optional_cell(row, 10, "STATUS_WORDS", |s| Words::try_from(s));
-        let warn_bits = parse_optional_cell(row, 11, "WARN_BITS", |s| Bits::try_from(s));
+        let point = format!("{key}({name})");
+        let status_words = parse_optional_column("DLT645", &point, "STATUS_WORDS", row, 10, |s| {
+            Words::try_from(s)
+        });
+        let warn_bits = parse_optional_column("DLT645", &point, "WARN_BITS", row, 11, |s| {
+            Bits::try_from(s)
+        });
         let level = row
             .get(12)
             .and_then(|cell| cell.as_f64())
@@ -181,26 +188,6 @@ fn build_spec(di: DataIdentifier, row: &[Data]) -> Result<DiSpec, anyhow::Error>
         return Err(anyhow::anyhow!("DECIMALS需在0~9之间: {}", spec.decimals));
     }
     Ok(spec)
-}
-
-/// 解析可选的文本列：留空返回 `None`；有内容但解析失败时记录告警并返回 `None`。
-fn parse_optional_cell<T>(
-    row: &[Data],
-    idx: usize,
-    field: &str,
-    parse: impl FnOnce(&str) -> Result<T, anyhow::Error>,
-) -> Option<Arc<T>> {
-    let text = row.get(idx)?.get_string()?;
-    if text.trim().is_empty() {
-        return None;
-    }
-    match parse(text) {
-        Ok(v) => Some(Arc::new(v)),
-        Err(err) => {
-            tracing::warn!("DLT645点表 {field} 解析失败, 已忽略: {err}");
-            None
-        }
-    }
 }
 
 pub(crate) fn build_configs(path: String) -> Result<Dlt645Configs, Dlt645ConfigsError> {
