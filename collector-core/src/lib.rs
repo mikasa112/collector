@@ -1,3 +1,4 @@
+pub mod alarm;
 pub mod center;
 pub mod command;
 pub mod config;

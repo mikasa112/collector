@@ -253,6 +253,17 @@ pub async fn cmd() {
     let mut manager = DevManager::new(devices);
     manager.start_all().await;
 
+    // 告警同步：各设备的按位告警、单点告警写入 t_alarm，重启后按实际状态核对。
+    shutdown.spawn(
+        "alarm",
+        collector_core::alarm::run(
+            collector_core::center::data_center(),
+            pool.clone(),
+            known_devices.iter().cloned().collect(),
+            shutdown.child_token(),
+        ),
+    );
+
     // 控制层先于北向服务启动，北向才能读到 `emu` 设备。配置错误直接退出。
     let control = match start_control(&shutdown, &known_devices).await {
         Ok(handle) => handle,
