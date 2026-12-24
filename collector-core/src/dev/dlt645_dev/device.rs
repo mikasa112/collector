@@ -13,6 +13,7 @@ use crate::dev::{
 };
 
 use super::runner::{Dlt645Runner, PollItem, build_plan};
+use crate::dev::reconnect::{fmt_duration, serial_target};
 
 /// DL/T 645-2007 主站设备：独占一条 RS-485 串口，按点表轮询总线上的电表并入库。
 ///
@@ -47,7 +48,19 @@ impl Dlt645Dev {
         }
         let state = SharedState::new(LifecycleState::New);
         let (stop_tx, stop_rx) = watch::channel(false);
-        info!("加载{}配置成功!", id);
+        info!(
+            "[{}] 配置已加载: DL/T 645 {}, 点位 {} 个, 周期 {}",
+            id,
+            serial_target(
+                &config.serial_tty,
+                config.baudrate,
+                config.data_bits,
+                &config.parity,
+                config.stop_bits
+            ),
+            plan.len(),
+            fmt_duration(config.interval)
+        );
         Ok(Self {
             id,
             config,

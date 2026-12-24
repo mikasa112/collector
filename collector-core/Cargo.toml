@@ -32,6 +32,10 @@ collector-iec61850 = { path = "../collector-iec61850" }
 socketcan = { version = "3.5.0", features = ["tokio"] }
 gpio-cdev = { version = "0.6.0", features = ["async-tokio"] }
 
+[dev-dependencies]
+# 重连退避测试使用暂停的时钟
+tokio = { workspace = true, features = ["test-util"] }
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # 联调测试用: 启用 `server` 后可以起一个与真实 PCS 同模型的本地模拟 IED(构建时需要本机有 java)
 collector-iec61850 = { path = "../collector-iec61850", features = ["server"] }

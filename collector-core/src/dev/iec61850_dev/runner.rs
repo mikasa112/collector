@@ -13,9 +13,9 @@ use crate::core::point::{DataPoint, DownDataPoint};
 use crate::dev::dev_config::Iec61850DeviceConfig;
 use crate::dev::{LifecycleState, state::SharedState};
 
-use super::backoff::Backoff;
 use super::downlink::{ControlIndex, Verification, command_value, confirm, describe, execute};
 use super::session::Session;
+use crate::dev::reconnect::{ReconnectPolicy, Reconnector};
 
 /// 连接保持超过该时长才视为"稳定"并重置重连退避，防止对端反复秒断时高频重连。
 const STABLE_AFTER: Duration = Duration::from_secs(30);
@@ -258,8 +258,15 @@ impl Iec61850Runner {
     }
 
     pub(super) async fn run(mut self) {
-        let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(10));
         let mut stop_rx = self.stop_rx.clone();
+        stop_rx.mark_unchanged();
+        let mut rc = Reconnector::new(
+            &self.id,
+            format!("{}:{}", self.config.ip, self.config.port),
+            self.state.clone(),
+            &stop_rx,
+            ReconnectPolicy::default().stable_after(STABLE_AFTER),
+        );
         let control = ControlIndex::build(&self.configs);
         if !self
             .configs
@@ -271,49 +278,35 @@ impl Iec61850Runner {
         }
 
         loop {
-            if Self::stop_requested(&stop_rx) {
+            if rc.stop_requested() {
                 self.state.store(&self.id, LifecycleState::Stopped);
                 self.set_comm_fault(true);
                 return;
             }
 
-            self.state.store(&self.id, LifecycleState::Connecting);
+            rc.connecting();
             self.set_comm_fault(true);
 
             let (events_tx, mut events_rx) = mpsc::unbounded_channel();
             match self.connect(events_tx).await {
                 Ok(conn) => {
-                    self.state.store(&self.id, LifecycleState::Connected);
-                    let connected_at = time::Instant::now();
+                    rc.connected();
                     let result = self
                         .run_connected(conn, &mut events_rx, &mut stop_rx, &control)
                         .await;
                     self.set_comm_fault(true);
-                    if connected_at.elapsed() >= STABLE_AFTER {
-                        backoff.reset();
-                    }
                     if let Err(err) = result {
-                        self.state.store(&self.id, LifecycleState::Failed);
-                        warn!("[{}] IEC61850连接中断，准备重连: {:#}", self.id, err);
+                        rc.session_lost(format_args!("{err:#}"));
                     } else if self.state.load() == LifecycleState::Stopped {
                         // 下行通道关闭，设备已被注销
                         return;
                     }
                 }
-                Err(err) => {
-                    self.state.store(&self.id, LifecycleState::Failed);
-                    warn!("[{}] IEC61850连接失败，准备重连: {:#}", self.id, err);
-                }
+                Err(err) => rc.connect_failed(format_args!("{err:#}")),
             }
 
-            if Self::stop_requested(&stop_rx) {
-                continue;
-            }
-            let delay = backoff.next_delay();
-            tokio::select! {
-                _ = time::sleep(delay) => {}
-                _ = stop_rx.changed() => {}
-            }
+            // 停止请求在循环开头统一处理
+            rc.wait().await;
         }
     }
 }

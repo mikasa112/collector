@@ -20,8 +20,8 @@ use crate::dev::modbus_dev::downlink::{
 };
 use crate::dev::{LifecycleState, state::SharedState};
 
-use super::backoff::Backoff;
 use super::error::ModbusDevError;
+use crate::dev::reconnect::{ReconnectPolicy, Reconnector};
 
 /// 连续读取失败（含超时）达到该阈值即判定连接不可用，触发重连
 const MAX_READ_FAILURES: u32 = 3;
@@ -242,7 +242,7 @@ impl ModbusRunner {
         stop_rx: &mut watch::Receiver<bool>,
         blocks: &Blocks,
         maps: PointMaps<'_>,
-    ) {
+    ) -> SessionEnd {
         self.state.store(&self.id, LifecycleState::Running);
         let timeout = self.timeout();
         let write_interval = self.write_interval();
@@ -258,35 +258,22 @@ impl ModbusRunner {
 
                 _ = stop_rx.changed() => {
                     if stop_requested(stop_rx) {
-                        self.set_comm_fault(true);
-                        return;
+                        return SessionEnd::Stopped;
                     }
                 }
 
                 maybe = self.rx.recv() => {
-                    match maybe {
-                        Some(entries) => {
-                            match self
-                                .apply_write_batch(ctx, &maps, stop_rx, entries, write_interval)
-                                .await
-                            {
-                                Ok(WriteOutcome::Completed) => {}
-                                Ok(WriteOutcome::Stopped) => {
-                                    self.set_comm_fault(true);
-                                    return;
-                                }
-                                Err(err) => {
-                                    warn!("[{}] 下发失败, 准备重连: {}", self.id, err);
-                                    self.set_comm_fault(true);
-                                    return;
-                                }
-                            }
-                        }
-                        None => {
-                            self.set_comm_fault(true);
-                            self.state.store(&self.id, LifecycleState::Stopped);
-                            return;
-                        }
+                    let Some(entries) = maybe else {
+                        // 下行通道关闭：设备已被注销
+                        return SessionEnd::Detached;
+                    };
+                    match self
+                        .apply_write_batch(ctx, &maps, stop_rx, entries, write_interval)
+                        .await
+                    {
+                        Ok(WriteOutcome::Completed) => {}
+                        Ok(WriteOutcome::Stopped) => return SessionEnd::Stopped,
+                        Err(err) => return SessionEnd::Lost(format!("下发失败: {err}")),
                     }
                 }
 
@@ -299,8 +286,7 @@ impl ModbusRunner {
                         }
                         ReadOutcome::Pending => {}
                         ReadOutcome::FailureThresholdReached => {
-                            self.set_comm_fault(true);
-                            return;
+                            return SessionEnd::Lost(format!("连续 {MAX_READ_FAILURES} 次读取失败"));
                         }
                     }
                 }
@@ -341,56 +327,66 @@ impl ModbusRunner {
             }
         };
         let mut stop_rx = self.stop_rx.clone();
-        let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(10));
+        stop_rx.mark_unchanged();
+        let mut rc = Reconnector::new(
+            &self.id,
+            self.protocol.target(),
+            self.state.clone(),
+            &stop_rx,
+            ReconnectPolicy::default(),
+        );
         loop {
-            if stop_requested(&stop_rx) {
-                self.state.store(&self.id, LifecycleState::Stopped);
-                self.set_comm_fault(true);
-                return;
+            if rc.stop_requested() {
+                break;
             }
-            self.state.store(&self.id, LifecycleState::Connecting);
+            rc.connecting();
             self.set_comm_fault(true);
 
             match self.connect().await {
                 Ok(mut ctx) => {
-                    backoff.reset();
-                    self.state.store(&self.id, LifecycleState::Connected);
+                    rc.connected();
                     self.set_comm_fault(false);
-                    self.run_connected(
-                        &mut ctx,
-                        &mut stop_rx,
-                        &blocks,
-                        PointMaps {
-                            cfg_map: &cfg_map,
-                            key_map: &key_map,
-                            name_map: &name_map,
-                        },
-                    )
-                    .await;
-                }
-                Err(err) => {
-                    self.state.store(&self.id, LifecycleState::Failed);
-                    warn!("[{}] 连接失败, 准备重连: {}", self.id, err);
+                    let end = self
+                        .run_connected(
+                            &mut ctx,
+                            &mut stop_rx,
+                            &blocks,
+                            PointMaps {
+                                cfg_map: &cfg_map,
+                                key_map: &key_map,
+                                name_map: &name_map,
+                            },
+                        )
+                        .await;
                     self.set_comm_fault(true);
-                }
-            }
-            if stop_requested(&stop_rx) {
-                self.state.store(&self.id, LifecycleState::Stopped);
-                self.set_comm_fault(true);
-                return;
-            }
-            let delay = backoff.next_delay();
-            tokio::select! {
-                _ = time::sleep(delay) => {}
-                _ = stop_rx.changed() => {
-                    if stop_requested(&stop_rx) {
-                        self.state.store(&self.id, LifecycleState::Stopped);
-                        return;
+                    match end {
+                        SessionEnd::Stopped => break,
+                        SessionEnd::Detached => {
+                            self.state.store(&self.id, LifecycleState::Stopped);
+                            return;
+                        }
+                        SessionEnd::Lost(reason) => rc.session_lost(reason),
                     }
                 }
+                Err(err) => rc.connect_failed(err),
+            }
+            if rc.wait().await {
+                break;
             }
         }
+        self.state.store(&self.id, LifecycleState::Stopped);
+        self.set_comm_fault(true);
     }
+}
+
+/// 一次连接会话结束的原因。
+enum SessionEnd {
+    /// 收到停止请求
+    Stopped,
+    /// 下行通道关闭，设备已被注销
+    Detached,
+    /// 连接不可用，需要重连
+    Lost(String),
 }
 
 fn resolve_name<'a>(point: &'a PointRef, cfg_map: &'a HashMap<PointId, ModbusConfig>) -> &'a str {

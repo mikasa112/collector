@@ -3,8 +3,8 @@
 本文档描述 `collector-core/src/dev/can_dev` 当前的收发调度机制，
 对应代码：`device.rs`（生命周期 / 下行 channel 注册 / CAN 总线注册）、
 `runner.rs`（接口连接管理 + 统一 `tokio::select!` 主循环调度 + 报文解析）、
-`downlink.rs`（点位写计划构建：按信号编码进 CAN 报文）、`backoff.rs`
-（重连指数退避）。
+`downlink.rs`（点位写计划构建：按信号编码进 CAN 报文），以及各协议共用的
+`dev/reconnect.rs`（重连退避与日志）。
 
 ## 关键概念
 
@@ -15,7 +15,7 @@
 | `frame.timeout_duration` | 每个 CAN 帧配置 | 单帧级超时：该 `frame_id` 超过此时长未收到判定超时；配置为 0 表示不检测（用于下行专用帧，永远不会被接收到） |
 | `bitrate` | 协议配置（可选） | 若配置，`connect()` 前会执行 `ip link set <iface> down` + `up type can bitrate <bitrate>` 初始化接口 |
 | 批量排空上限 = 64 | 常量 | 每次 `socket.next()` 命中后，不重新进入 epoll，直接用 `try_read_frame()` 连续读取内核缓冲区中已就绪帧，最多 64 帧，防止总线错误帧风暴独占工作线程 |
-| `Backoff` | `backoff.rs` | 连接失败后的重试退避：初始 500ms，每次翻倍，上限 10s；连接成功后 `reset()` |
+| `Reconnector` | `dev/reconnect.rs` | 各协议共用的重连控制：退避初始 500ms，每次翻倍，上限 10s，连接成功后重置；持续失败时每分钟至多一条 WARN，恢复时记录离线时长 |
 
 ## 时序图
 
@@ -41,12 +41,12 @@ sequenceDiagram
         end
         Runner->>Iface: CanSocket::open(interface)
         alt 打开成功
-            Runner->>Runner: backoff.reset()，状态 = Connected
+            Runner->>Runner: rc.connected()（重置退避，状态 = Connected）
             Runner->>Runner: build_runtime_frame_map()（收集所有需监听的 raw_id，含扩展分帧信号）
             Runner->>Runner: run_connected() ⬇（见下方主循环）
         else 打开失败
-            Runner->>Runner: 状态 = Failed，set_comm_fault(true)
-            Runner->>Runner: sleep(backoff.next_delay()) 后重试（等待期间仍可响应停止信号）
+            Runner->>Runner: rc.connect_failed(err)（状态 = Failed，set_comm_fault(true)）
+            Runner->>Runner: rc.wait() 等待退避后重试（等待期间仍可响应停止信号）
         end
     end
     end
@@ -132,5 +132,5 @@ sequenceDiagram
 6. **故障判定与重连**：接口打开失败、总线级/单帧级超时、读帧出错、
    点位写入失败、下行 channel 关闭，均会使 `run_connected` 返回
    `Err`（或提前 `return Ok`），触发 `set_comm_fault(true)` 并回到 `run()`
-   的指数退避重连循环（`Backoff`：初始 500ms，倍增，上限 10s；连接
-   成功即 `reset`）。
+   的指数退避重连循环（`Reconnector`：初始 500ms，倍增，上限 10s；连接
+   成功即重置）。

@@ -1,4 +1,3 @@
-use crate::dev::backoff;
 mod convert;
 mod device;
 mod downlink;

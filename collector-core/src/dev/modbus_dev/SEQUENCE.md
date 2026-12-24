@@ -36,11 +36,11 @@ sequenceDiagram
     loop 直到收到停止信号
         Runner->>Slave: connect()（TCP connect 或 RTU 打开串口）
         alt 连接成功
-            Runner->>Runner: backoff.reset()，状态 = Connected
+            Runner->>Runner: rc.connected()（重置退避，状态 = Connected）
             Runner->>Runner: run_connected() ⬇（见下方主循环）
         else 连接失败
-            Runner->>Runner: 状态 = Failed，set_comm_fault(true)
-            Runner->>Runner: sleep(backoff.next_delay()) 后重试
+            Runner->>Runner: rc.connect_failed(err)（状态 = Failed，set_comm_fault(true)）
+            Runner->>Runner: rc.wait() 等待退避后重试（见 dev/reconnect.rs）
         end
     end
     end

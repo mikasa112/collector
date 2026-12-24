@@ -52,7 +52,16 @@ impl CanDev {
         let config = CanDeviceConfig::try_from(dev.config)?;
         let state = SharedState::new(LifecycleState::New);
         let (stop_tx, stop_rx) = watch::channel(false);
-        info!("加载{}配置成功!", id);
+        info!(
+            "[{}] 配置已加载: CAN {}{}, 帧 {} 个",
+            id,
+            config.interface,
+            config
+                .bitrate
+                .map(|b| format!(" {b}bps"))
+                .unwrap_or_default(),
+            configs.len()
+        );
         Ok(Self {
             id,
             config,

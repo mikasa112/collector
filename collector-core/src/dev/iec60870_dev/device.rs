@@ -45,7 +45,13 @@ impl Iec60870Dev {
         let config = Iec104DeviceConfig::try_from(dev.config)?;
         let state = SharedState::new(LifecycleState::New);
         let (stop_tx, stop_rx) = watch::channel(false);
-        info!("加载{}配置成功!", id);
+        info!(
+            "[{}] 配置已加载: IEC104 {}:{}, 点位 {} 个",
+            id,
+            config.ip,
+            config.port,
+            configs.len()
+        );
         Ok(Self {
             id,
             config,

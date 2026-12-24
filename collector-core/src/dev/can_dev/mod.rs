@@ -1,4 +1,3 @@
-mod backoff;
 pub mod device;
 mod downlink;
 mod runner;

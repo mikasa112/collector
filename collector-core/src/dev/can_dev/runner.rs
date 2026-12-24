@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use futures::StreamExt;
 use socketcan::{CanFrame, EmbeddedFrame, Frame, tokio::CanSocket};
 use tokio::sync::{mpsc, watch};
 use tokio::time;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use crate::center::data_center;
 use crate::config::can_conf::{
@@ -17,8 +17,8 @@ use crate::core::point::{DataPoint, DownDataPoint, PointId, PointRef, Val};
 use crate::dev::can_dev::CanDevError;
 use crate::dev::{LifecycleState, dev_config::CanDeviceConfig, state::SharedState};
 
-use super::backoff::Backoff;
 use super::downlink::{FrameBinding, WritePlan, build_frame_map, build_name_map, build_point_map};
+use crate::dev::reconnect::{ReconnectPolicy, Reconnector};
 
 pub(super) struct CanRunner {
     pub(super) id: String,
@@ -264,29 +264,31 @@ impl CanRunner {
     }
 
     pub(super) async fn run(mut self) {
-        let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(10));
         let mut stop_rx = self.stop_rx.clone();
+        stop_rx.mark_unchanged();
         let point_map = build_point_map(&self.configs);
         let frame_map = build_frame_map(&self.configs);
         let name_map = build_name_map(&self.configs);
+        let mut rc = Reconnector::new(
+            &self.id,
+            self.config.interface.clone(),
+            self.state.clone(),
+            &stop_rx,
+            ReconnectPolicy::default(),
+        );
 
         loop {
-            if Self::stop_requested(&stop_rx) {
-                self.state.store(&self.id, LifecycleState::Stopped);
-                self.set_comm_fault(true);
-                return;
+            if rc.stop_requested() {
+                break;
             }
-
-            self.state.store(&self.id, LifecycleState::Connecting);
-            self.set_comm_fault(false);
+            rc.connecting();
+            self.set_comm_fault(true);
 
             match self.connect() {
                 Ok(mut socket) => {
-                    self.state.store(&self.id, LifecycleState::Connected);
-                    backoff.reset();
-
+                    rc.connected();
                     let mut frame_states = self.build_runtime_frame_map();
-                    if let Err(err) = self
+                    let result = self
                         .run_connected(
                             &mut socket,
                             &mut stop_rx,
@@ -295,38 +297,23 @@ impl CanRunner {
                             &name_map,
                             &frame_map,
                         )
-                        .await
-                    {
-                        self.state.store(&self.id, LifecycleState::Failed);
-                        warn!("[{}] CAN连接中断，准备重连: {}", self.id, err);
-                        self.set_comm_fault(true);
-                    }
-                }
-                Err(err) => {
-                    self.state.store(&self.id, LifecycleState::Failed);
-                    warn!("[{}] 打开CAN接口失败，准备重连: {}", self.id, err);
+                        .await;
                     self.set_comm_fault(true);
-                }
-            }
-
-            if Self::stop_requested(&stop_rx) {
-                self.state.store(&self.id, LifecycleState::Stopped);
-                self.set_comm_fault(true);
-                return;
-            }
-
-            let delay = backoff.next_delay();
-            tokio::select! {
-                _ = time::sleep(delay) => {}
-                _ = stop_rx.changed() => {
-                    if Self::stop_requested(&stop_rx) {
-                        self.state.store(&self.id, LifecycleState::Stopped);
-                        self.set_comm_fault(true);
-                        return;
+                    match result {
+                        Err(err) => rc.session_lost(err),
+                        // 下行通道关闭：设备已被注销
+                        Ok(()) if self.state.load() == LifecycleState::Stopped => return,
+                        Ok(()) => {}
                     }
                 }
+                Err(err) => rc.connect_failed(err),
+            }
+            if rc.wait().await {
+                break;
             }
         }
+        self.state.store(&self.id, LifecycleState::Stopped);
+        self.set_comm_fault(true);
     }
 }
 

@@ -16,8 +16,8 @@ use crate::core::point::{DataPoint, DownDataPoint, Val};
 use crate::dev::dev_config::Iec104DeviceConfig;
 use crate::dev::{LifecycleState, state::SharedState};
 
-use super::backoff::Backoff;
 use super::downlink::{ControlIndex, PendingSelects, dispatch_command, notify_command_confirm};
+use crate::dev::reconnect::{ReconnectPolicy, Reconnector};
 
 /// 连接保持超过该时长才视为"稳定"并重置重连退避，防止对端反复秒断时高频重连。
 const STABLE_AFTER: Duration = Duration::from_secs(30);
@@ -158,8 +158,15 @@ impl Iec60870Runner {
     }
 
     pub(super) async fn run(mut self) {
-        let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(10));
         let mut stop_rx = self.stop_rx.clone();
+        stop_rx.mark_unchanged();
+        let mut rc = Reconnector::new(
+            &self.id,
+            format!("{}:{}", self.config.ip, self.config.port),
+            self.state.clone(),
+            &stop_rx,
+            ReconnectPolicy::default().stable_after(STABLE_AFTER),
+        );
         let monitor = Arc::new(build_monitor_index(&self.configs));
         let control = ControlIndex::build(&self.configs);
         let pending: PendingSelects = Arc::default();
@@ -171,20 +178,19 @@ impl Iec60870Runner {
         }
 
         loop {
-            if Self::stop_requested(&stop_rx) {
+            if rc.stop_requested() {
                 self.state.store(&self.id, LifecycleState::Stopped);
                 self.set_comm_fault(true);
                 return;
             }
 
-            self.state.store(&self.id, LifecycleState::Connecting);
+            rc.connecting();
             self.set_comm_fault(true);
 
             let (events_tx, mut events_rx) = mpsc::unbounded_channel();
             match self.connect(&monitor, &pending, events_tx).await {
                 Ok(mut client) => {
-                    self.state.store(&self.id, LifecycleState::Connected);
-                    let connected_at = time::Instant::now();
+                    rc.connected();
                     let result = self
                         .run_connected(
                             &mut client,
@@ -198,31 +204,18 @@ impl Iec60870Runner {
                     // 关闭连接会等待底层线程退出，放到阻塞线程里避免卡住运行时
                     let _ = tokio::task::spawn_blocking(move || drop(client)).await;
                     self.set_comm_fault(true);
-                    if connected_at.elapsed() >= STABLE_AFTER {
-                        backoff.reset();
-                    }
                     if let Err(err) = result {
-                        self.state.store(&self.id, LifecycleState::Failed);
-                        warn!("[{}] IEC104连接中断，准备重连: {:#}", self.id, err);
+                        rc.session_lost(format_args!("{err:#}"));
                     } else if self.state.load() == LifecycleState::Stopped {
                         // 下行通道关闭，设备已被注销
                         return;
                     }
                 }
-                Err(err) => {
-                    self.state.store(&self.id, LifecycleState::Failed);
-                    warn!("[{}] IEC104连接失败，准备重连: {:#}", self.id, err);
-                }
+                Err(err) => rc.connect_failed(format_args!("{err:#}")),
             }
 
-            if Self::stop_requested(&stop_rx) {
-                continue;
-            }
-            let delay = backoff.next_delay();
-            tokio::select! {
-                _ = time::sleep(delay) => {}
-                _ = stop_rx.changed() => {}
-            }
+            // 停止请求在循环开头统一处理
+            rc.wait().await;
         }
     }
 }

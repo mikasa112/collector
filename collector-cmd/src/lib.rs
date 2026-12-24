@@ -14,7 +14,7 @@ use collector_core::shutdown::ShutdownManager;
 use collector_core::utils::database::close_database;
 use collector_core::utils::database::{DatabaseConfig, init_database};
 use collector_script::ScriptManager;
-use tracing::error;
+use tracing::{error, info};
 use tracing_error::ErrorLayer;
 use tracing_log::LogTracer;
 use tracing_subscriber::fmt::format::FmtSpan;
@@ -44,10 +44,13 @@ pub fn init_tracing() -> Vec<tracing_appender::non_blocking::WorkerGuard> {
     // 控制台输出层
     let fmt_layer = tracing_subscriber::fmt::layer()
         .with_span_events(FmtSpan::CLOSE)
-        .with_timer(fmt::time::ChronoLocal::rfc_3339())
+        .with_timer(fmt::time::ChronoLocal::new(
+            "%Y-%m-%dT%H:%M:%S%.3f%:z".to_owned(),
+        ))
         .with_level(true)
         .with_writer(std::io::stdout)
-        .with_filter(EnvFilter::new("info,zbus=off"));
+        // salvo 自身的启停日志与我们的重复，只保留告警
+        .with_filter(EnvFilter::new("info,zbus=off,salvo_core=warn"));
 
     // API 模块文件层 - 只记录 collector_api 模块的日志
     let api_layer = fmt::layer()
@@ -170,10 +173,17 @@ async fn start_control(
 ) -> Result<Option<collector_control::ControlHandle>, String> {
     let program = &config_provider().program().control;
     if !program.enable {
+        info!("站级控制未启用");
         return Ok(None);
     }
     let conf_path = program.conf_path.clone();
     let config = collector_control::ControlConfig::load(&conf_path).map_err(|e| e.to_string())?;
+    info!(
+        "站级控制配置已加载: {}, 版本 {}, 单元 {} 个",
+        conf_path,
+        config.version,
+        config.units.len()
+    );
     // EMU 重启（5004）时重新读取同一个配置文件。
     let reload: collector_control::Reload =
         std::sync::Arc::new(move || collector_control::ControlConfig::load(&conf_path));
@@ -272,15 +282,53 @@ pub async fn cmd() {
 
     start_script_engine(&shutdown);
 
+    info!(
+        "colld {} 启动完成: 配置 {}, 设备 {} 个, 服务 [{}]",
+        env!("CARGO_PKG_VERSION"),
+        args.config,
+        known_devices.len(),
+        enabled_services().join(", ")
+    );
+
     // 在后台监听关闭信号
     let signal_task = tokio::spawn(shutdown.clone().listen_shutdown_signal());
 
     // 等待关闭信号
     shutdown.wait_for_shutdown().await;
+    let stopping_at = std::time::Instant::now();
 
     collector_core::command::commands().unavailable("application stopping");
     signal_task.abort();
     let _ = signal_task.await;
     shutdown.join(Duration::from_secs(10)).await;
     shutdown_all(manager).await;
+    info!("已退出, 关闭耗时 {}ms", stopping_at.elapsed().as_millis());
+}
+
+/// 已启用的服务及其监听地址，用于启动摘要。
+fn enabled_services() -> Vec<String> {
+    let p = config_provider().program();
+    let mut out = Vec::new();
+    if p.http.enable {
+        out.push(format!("http {}:{}", p.http.ip, p.http.port));
+    }
+    if p.modbus_server.enable {
+        out.push(format!(
+            "modbus {}:{}",
+            p.modbus_server.host, p.modbus_server.port
+        ));
+    }
+    if p.iec104_server.enable {
+        out.push(format!(
+            "iec104 {}:{}",
+            p.iec104_server.host, p.iec104_server.port
+        ));
+    }
+    if p.mod_.enable {
+        out.push(format!("mod {}", p.mod_.path));
+    }
+    if p.control.enable {
+        out.push("control".to_owned());
+    }
+    out
 }

@@ -57,7 +57,7 @@ impl GpioDev {
         .collect::<Vec<_>>();
         let state = SharedState::new(LifecycleState::New);
         let (stop_tx, stop_rx) = watch::channel(false);
-        tracing::info!("加载{}配置成功!", id);
+        tracing::info!("[{}] 配置已加载: GPIO, 点位 {} 个", id, configs.len());
         Ok(Self {
             id,
             state,

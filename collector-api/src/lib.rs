@@ -1,6 +1,6 @@
 use collector_core::shutdown::ShutdownManager;
 use salvo::{Listener, Server, conn::TcpListener};
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::routes::root_router;
 
@@ -32,14 +32,16 @@ impl ApiApp {
     }
 
     pub async fn start(self, shutdown: ShutdownManager) {
+        let addr = format!("{}:{}", self.ip, self.port);
         let acceptor = TcpListener::new((self.ip, self.port)).bind().await;
+        info!("API 服务已监听 http://{}", addr);
         let server = Server::new(acceptor);
         let handle = server.handle();
         // 在后台任务中等待关闭信号
         let shutdown_handle = handle.clone();
         let stop_task = tokio::spawn(async move {
             shutdown.wait_for_shutdown().await;
-            info!("API 服务器收到关闭信号，开始优雅关闭...");
+            debug!("API 服务器收到关闭信号，开始优雅关闭");
             shutdown_handle.stop_graceful(None);
         });
 

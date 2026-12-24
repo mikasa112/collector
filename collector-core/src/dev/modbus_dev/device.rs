@@ -17,6 +17,7 @@ use crate::dev::{
 };
 
 use super::runner::ModbusRunner;
+use crate::dev::reconnect::fmt_duration;
 
 pub struct ModbusDev {
     id: String,
@@ -44,7 +45,7 @@ impl ModbusDev {
         let Some(configs) = dev.protocol_configs else {
             return Err(DeviceError::NotFoundConfigs(id));
         };
-        let configs = match configs {
+        let configs: ModbusConfigs = match configs {
             config::ProtocolConfigs::Modbus(modbus_configs) => modbus_configs,
             config::ProtocolConfigs::Iec104(_) | config::ProtocolConfigs::Dlt645(_) => {
                 return Err(DeviceError::UnSupportedComType);
@@ -76,7 +77,18 @@ impl ModbusDev {
         // 初始生命周期
         let state = SharedState::new(LifecycleState::New);
         let (stop_tx, stop_rx) = watch::channel(false);
-        info!("加载{}配置成功!", id);
+        let interval = match &protocol {
+            Protocol::Tcp(c) => c.interval,
+            Protocol::Rtu(c) => c.interval,
+        };
+        info!(
+            "[{}] 配置已加载: {} {}, 点位 {} 个, 周期 {}",
+            id,
+            protocol.name(),
+            protocol.target(),
+            configs.len(),
+            fmt_duration(Duration::from_millis(interval))
+        );
         Ok(ModbusDev {
             id,
             protocol,

@@ -15,7 +15,7 @@ use crate::core::point::DataPoint;
 use crate::dev::dev_config::Dlt645DeviceConfig;
 use crate::dev::{LifecycleState, state::SharedState};
 
-use super::backoff::Backoff;
+use crate::dev::reconnect::{ReconnectPolicy, Reconnector, serial_target};
 
 /// 某块电表连续无响应(超时/坏帧/串扰)达到该次数即视为离线
 const MAX_READ_FAILURES: u32 = 3;
@@ -112,7 +112,7 @@ fn is_alive(err: &MeterError) -> bool {
 enum Exit {
     Stop,
     /// 串口 I/O 出错(比如被拔掉)，需要重新打开
-    Reconnect,
+    Reconnect(String),
 }
 
 pub(super) struct Dlt645Runner {
@@ -202,8 +202,7 @@ impl Dlt645Runner {
                     true
                 }
                 Err(MeterError::Io(err)) => {
-                    warn!("[{}] 串口读写出错, 准备重新打开: {}", self.id, err);
-                    return Exit::Reconnect;
+                    return Exit::Reconnect(format!("串口读写出错: {err}"));
                 }
                 Err(err) => {
                     warn!(
@@ -231,20 +230,32 @@ impl Dlt645Runner {
 
     pub(super) async fn run(self) {
         let mut stop_rx = self.stop_rx.clone();
-        let mut backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(10));
+        stop_rx.mark_unchanged();
+        let c = &self.config;
+        let target = serial_target(
+            &c.serial_tty,
+            c.baudrate,
+            c.data_bits,
+            &c.parity,
+            c.stop_bits,
+        );
+        let mut rc = Reconnector::new(
+            &self.id,
+            target,
+            self.state.clone(),
+            &stop_rx,
+            ReconnectPolicy::default(),
+        );
         loop {
-            if *stop_rx.borrow() {
-                self.state.store(&self.id, LifecycleState::Stopped);
-                self.set_comm_fault(true);
-                return;
+            if rc.stop_requested() {
+                break;
             }
-            self.state.store(&self.id, LifecycleState::Connecting);
+            rc.connecting();
             self.set_comm_fault(true);
 
             match self.open() {
                 Ok(port) => {
-                    backoff.reset();
-                    self.state.store(&self.id, LifecycleState::Connected);
+                    rc.connected();
                     let mut client = Client::new(
                         port,
                         ClientConfig {
@@ -252,30 +263,21 @@ impl Dlt645Runner {
                             wakeup_bytes: WAKEUP_BYTES,
                         },
                     );
-                    if let Exit::Stop = self.run_connected(&mut client, &mut stop_rx).await {
-                        self.state.store(&self.id, LifecycleState::Stopped);
-                        self.set_comm_fault(true);
-                        return;
-                    }
+                    let exit = self.run_connected(&mut client, &mut stop_rx).await;
                     self.set_comm_fault(true);
+                    match exit {
+                        Exit::Stop => break,
+                        Exit::Reconnect(reason) => rc.session_lost(reason),
+                    }
                 }
-                Err(err) => {
-                    self.state.store(&self.id, LifecycleState::Failed);
-                    warn!(
-                        "[{}] 打开串口 {} 失败, 准备重试: {}",
-                        self.id, self.config.serial_tty, err
-                    );
-                }
+                Err(err) => rc.connect_failed(err),
             }
-            let delay = backoff.next_delay();
-            tokio::select! {
-                _ = time::sleep(delay) => {}
-                _ = wait_stop(&mut stop_rx) => {
-                    self.state.store(&self.id, LifecycleState::Stopped);
-                    return;
-                }
+            if rc.wait().await {
+                break;
             }
         }
+        self.state.store(&self.id, LifecycleState::Stopped);
+        self.set_comm_fault(true);
     }
 }
 

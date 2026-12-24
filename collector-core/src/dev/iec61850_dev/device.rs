@@ -44,7 +44,14 @@ impl Iec61850Dev {
         let config = Iec61850DeviceConfig::try_from(dev.config)?;
         let state = SharedState::new(LifecycleState::New);
         let (stop_tx, stop_rx) = watch::channel(false);
-        info!("加载{}配置成功!", id);
+        info!(
+            "[{}] 配置已加载: IEC61850 {}:{}, 点位 {} 个, 数据源 {} 个",
+            id,
+            config.ip,
+            config.port,
+            configs.points.len(),
+            configs.sources.len()
+        );
         Ok(Self {
             id,
             config,
