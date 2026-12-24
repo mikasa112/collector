@@ -220,6 +220,7 @@ fn sample_unit(
         q: None,
         soc: None,
         soh: None,
+        off_grid: None,
         p_max_dis: None,
         p_max_chg: None,
         p_alloc: None,
@@ -245,6 +246,13 @@ fn sample_unit(
     state.p_max_dis = b.get(&pts.p_max_dis);
     state.p_max_chg = b.get(&pts.p_max_chg);
     let fault = b.get(&pts.fault);
+    if let Some(gm) = &pts.grid_mode {
+        match center.read_by_key(&unit.device, &gm.key) {
+            None => b.missing.push(&gm.key),
+            Some(p) if p.quality.is_bad() => b.unusable.push(format!("{}: 质量不可用", gm.key)),
+            Some(p) => state.off_grid = p.value.as_f64().ok().and_then(|v| gm.decode(v)),
+        }
+    }
     state.running = b.get(&pts.run_state).map(|v| v != 0.0);
 
     if !b.missing.is_empty() {
@@ -263,6 +271,7 @@ fn sample_unit(
         state.q = None;
         state.soc = None;
         state.soh = None;
+        state.off_grid = None;
         state.p_max_dis = None;
         state.p_max_chg = None;
         state.running = None;

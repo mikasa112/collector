@@ -21,8 +21,8 @@ use crate::allocate::{
 use crate::command::{Write, WritePoint};
 use crate::config::{Binding, ControlConfig, UnitConfig};
 use crate::model::{
-    Authority, CmdStatus, ControlMode, ControlState, Health, PqPriority, QMode, RunMode, RunState,
-    StationState, cmd_error, protect_code,
+    Authority, CmdStatus, ControlMode, ControlState, GridSwitchState, Health, PqPriority, QMode,
+    RunMode, RunState, StationState, cmd_error, protect_code,
 };
 
 /// 一次下发：目标设备与点位。
@@ -61,6 +61,33 @@ struct UnitExec {
     fault_latched: bool,
     /// 当前功率命令下，该单元是否有设定值回读确认超时。
     confirm_failed: bool,
+    /// 最近一次下发并离网命令的时间。
+    grid_sent_at: Option<Instant>,
+    /// 分配连续为 0 的起始时间（自动待机计时）。
+    zero_since: Option<Instant>,
+    /// 由 EMU 自动待机。逻辑上仍算可用：需要容量时由 EMU 唤醒。
+    standby_by_emu: bool,
+    /// 最近一次下发待机或唤醒命令的时间。
+    standby_sent_at: Option<Instant>,
+    /// 唤醒命令已下发、尚未运行。
+    waking_since: Option<Instant>,
+}
+
+/// 本周期的分配结果，供自动待机判断。
+#[derive(Clone, Copy)]
+struct AllocView<'a> {
+    inputs: &'a [UnitInput],
+    p_alloc: &'a [f64],
+    q_alloc: &'a [f64],
+    p_target: f64,
+}
+
+/// 并离网切换流程。
+#[derive(Debug, Clone, Copy)]
+struct GridFlow {
+    /// 目标：true 离网，false 并网。
+    off_grid: bool,
+    deadline: Instant,
 }
 
 /// 启停流程。
@@ -113,6 +140,7 @@ pub struct Controller {
     antireflux_hold: Option<(u64, f64)>,
     /// 故障复归后待向故障单元下发的复位命令。
     reset_pending: bool,
+    grid_flow: Option<GridFlow>,
     /// 最近一次启停命令的意图：没有运行状态反馈的单元据此判断是否运行。
     /// `None` 表示 EMU 启动后尚未下发过启停命令。
     commanded_run: Option<bool>,
@@ -154,6 +182,7 @@ impl Controller {
             plan: None,
             reset_pending: false,
             commanded_run: None,
+            grid_flow: None,
         }
     }
 
@@ -263,6 +292,10 @@ impl Controller {
             WritePoint::RunCmd => {
                 for u in &mut self.units {
                     u.cmd_sent_at = None;
+                    // 人工启停优先于自动待机。
+                    u.standby_by_emu = false;
+                    u.waking_since = None;
+                    u.zero_since = None;
                 }
                 let deadline = now + Duration::from_millis(self.config.run_timeout_ms);
                 self.commanded_run = Some(v == 1.0);
@@ -275,6 +308,20 @@ impl Controller {
                     self.run_flow = RunFlow::Stopping { deadline };
                 }
                 self.state.cmd_last_status = CmdStatus::Executing;
+                self.cmd_deadline = Some(deadline);
+            }
+            WritePoint::GridModeCmd => {
+                for u in &mut self.units {
+                    u.grid_sent_at = None;
+                }
+                let deadline = now + Duration::from_millis(self.config.grid_switch_timeout_ms);
+                self.grid_flow = Some(GridFlow {
+                    off_grid: v == 1.0,
+                    deadline,
+                });
+                let c = &mut self.state;
+                c.grid_switch_state = GridSwitchState::Switching;
+                c.cmd_last_status = CmdStatus::Executing;
                 self.cmd_deadline = Some(deadline);
             }
             // 入口已拒绝的点：不应到达这里，保险起见标记为不支持。
@@ -303,12 +350,22 @@ impl Controller {
     }
 
     /// 执行前检查未通过的写入：记录为失败，不改变任何状态。
-    pub fn reject(&mut self, cmd_id: u32, point: WritePoint, _now: Instant) {
+    pub fn reject(&mut self, cmd_id: u32, point: WritePoint, code: u32, _now: Instant) {
         let c = &mut self.state;
         c.cmd_last_id = cmd_id;
         c.cmd_last_point = point.id();
         c.cmd_last_status = CmdStatus::Failed;
-        c.cmd_last_error = cmd_error::STATE;
+        c.cmd_last_error = code;
+    }
+
+    /// 直接设置最近命令的结果。用于 EMU 重启：命令由运行时处理，结果要跨实例保留。
+    pub fn seed_command(&mut self, cmd_id: u32, point: WritePoint, status: CmdStatus) {
+        let c = &mut self.state;
+        c.cmd_last_id = cmd_id;
+        c.cmd_last_point = point.id();
+        c.cmd_last_status = status;
+        c.cmd_last_error = cmd_error::NONE;
+        self.cmd_deadline = None;
     }
 
     pub fn bump_heartbeat(&mut self) -> u32 {
@@ -338,9 +395,11 @@ impl Controller {
     /// 推进一次控制周期：更新状态并返回需要下发的动作。
     pub fn step(&mut self, station: &mut StationState, now: Instant) -> Vec<(usize, Dispatch)> {
         self.update_unit_faults(station);
+        self.update_grid_mode(station);
         self.update_safe_zero(station, now);
         let mut out = Vec::new();
         self.step_run_flow(station, now, &mut out);
+        self.step_grid_flow(station, now, &mut out);
         self.allocate_and_execute(station, now, &mut out);
         self.update_cmd_status(now);
         station.control = self.state.clone();
@@ -431,6 +490,8 @@ impl Controller {
             self.commanded_run = Some(false);
             for u in &mut self.units {
                 u.cmd_sent_at = None;
+                u.standby_by_emu = false;
+                u.waking_since = None;
             }
             self.state.run_state = RunState::Stopping;
             self.run_flow = RunFlow::Stopping {
@@ -448,7 +509,8 @@ impl Controller {
                 } else if self.state.protect_latched {
                     RunState::Fault
                 } else {
-                    derived_run_state(station, self.commanded_run)
+                    let standby: Vec<bool> = self.units.iter().map(|u| u.standby_by_emu).collect();
+                    derived_run_state(station, self.commanded_run, &standby)
                 };
             }
             RunFlow::Starting { deadline } => {
@@ -593,6 +655,7 @@ impl Controller {
             || c.estop_active
             || matches!(c.run_state, RunState::Stopping | RunState::Stopped)
             || self.commanded_run == Some(false)
+            || c.off_grid == Some(true)
             || c.run_mode != RunMode::ConstantPower;
         if zero {
             return (0.0, 0.0);
@@ -649,7 +712,258 @@ impl Controller {
         let c = &self.state;
         matches!(c.run_state, RunState::Stopping | RunState::Stopped)
             || self.commanded_run == Some(false)
+            || c.off_grid == Some(true)
             || c.run_mode != RunMode::ConstantPower
+    }
+
+    /// 站并离网状态：在线与故障单元回报的多数；一样多时按离网处理（偏保守）。
+    fn update_grid_mode(&mut self, station: &StationState) {
+        let vals: Vec<bool> = station
+            .units
+            .iter()
+            .filter(|u| matches!(u.health, Health::Online | Health::Faulted))
+            .filter_map(|u| u.off_grid)
+            .collect();
+        let off = vals.iter().filter(|v| **v).count();
+        let on = vals.len() - off;
+        let c = &mut self.state;
+        c.off_grid = (!vals.is_empty()).then_some(off >= on);
+        c.grid_mode_mismatch = off > 0 && on > 0;
+    }
+
+    /// 并离网切换：由 PCS 自行完成，EMU 只下发命令、暂停分配并等待各单元状态到位。
+    fn step_grid_flow(
+        &mut self,
+        station: &StationState,
+        now: Instant,
+        out: &mut Vec<(usize, Dispatch)>,
+    ) {
+        let Some(flow) = self.grid_flow else { return };
+        let (mut confirmable, mut done, mut lacking) = (0, 0, 0);
+        for (i, (cfg, u)) in self.config.units.iter().zip(&station.units).enumerate() {
+            if !matches!(u.health, Health::Online | Health::Faulted) {
+                continue;
+            }
+            let Some(b) = &cfg.points.grid_mode_cmd else {
+                lacking += 1;
+                continue;
+            };
+            let reached = u.off_grid == Some(flow.off_grid);
+            if cfg.points.grid_mode.is_some() {
+                confirmable += 1;
+                done += reached as usize;
+            }
+            let exec = &mut self.units[i];
+            if reached
+                || exec
+                    .grid_sent_at
+                    .is_some_and(|t| now.saturating_duration_since(t) < self.refresh)
+            {
+                continue;
+            }
+            exec.grid_sent_at = Some(now);
+            out.push((
+                i,
+                Dispatch {
+                    device: cfg.device.clone(),
+                    points: vec![DownDataPoint::by_key(
+                        b.key.clone(),
+                        Val::F64(b.encode(flow.off_grid)),
+                    )],
+                },
+            ));
+        }
+        let finish = |me: &mut Self, state: GridSwitchState, status: CmdStatus, err: u32| {
+            me.grid_flow = None;
+            me.state.grid_switch_state = state;
+            if WritePoint::from_id(me.state.cmd_last_point) == Some(WritePoint::GridModeCmd)
+                && me.state.cmd_last_status == CmdStatus::Executing
+            {
+                me.state.cmd_last_status = status;
+                me.state.cmd_last_error = err;
+                me.cmd_deadline = None;
+            }
+        };
+        if confirmable == 0 {
+            // 没有单元能回报并离网状态：命令已下发，结果未知。
+            finish(
+                self,
+                GridSwitchState::Idle,
+                CmdStatus::Unknown,
+                cmd_error::NONE,
+            );
+        } else if done == confirmable {
+            let status = if lacking > 0 {
+                CmdStatus::PartialSuccess
+            } else {
+                CmdStatus::Confirmed
+            };
+            finish(self, GridSwitchState::Success, status, cmd_error::NONE);
+        } else if now >= flow.deadline {
+            let status = if done > 0 {
+                CmdStatus::PartialSuccess
+            } else {
+                CmdStatus::Failed
+            };
+            finish(
+                self,
+                GridSwitchState::Failed,
+                status,
+                cmd_error::EXEC_TIMEOUT,
+            );
+        }
+    }
+
+    /// 向单个单元下发一次脉冲命令（写 1）。重发由调用方用各自的状态控制
+    /// （待机看 `standby_by_emu`，唤醒看 `waking_since`），互不影响。
+    fn pulse(
+        &mut self,
+        i: usize,
+        key: String,
+        _now: Instant,
+        out: &mut Vec<(usize, Dispatch)>,
+    ) -> bool {
+        out.push((
+            i,
+            Dispatch {
+                device: self.config.units[i].device.clone(),
+                points: vec![DownDataPoint::by_key(key, Val::U8(1))],
+            },
+        ));
+        true
+    }
+
+    /// 自动待机与唤醒。见 `docs/emu-points.md` §7.8。
+    fn step_standby(
+        &mut self,
+        station: &StationState,
+        plan: &AllocView<'_>,
+        now: Instant,
+        out: &mut Vec<(usize, Dispatch)>,
+    ) {
+        let AllocView {
+            inputs,
+            p_alloc,
+            q_alloc,
+            p_target,
+        } = *plan;
+        let n = self.config.units.len();
+        let run_timeout = Duration::from_millis(self.config.run_timeout_ms);
+        // 状态整理：重新运行的单元清除待机标记；唤醒超时的单元允许稍后重试。
+        for i in 0..n {
+            let u = &station.units[i];
+            let exec = &mut self.units[i];
+            // 重新运行：唤醒成功，或待机命令下发后超时仍在运行（待机失败）。
+            // 待机命令刚下发时设备还没停下来，留出 run_timeout 的宽限。
+            let standby_settling = exec
+                .standby_sent_at
+                .is_some_and(|t| now.saturating_duration_since(t) < run_timeout);
+            if u.running == Some(true) && (exec.waking_since.is_some() || !standby_settling) {
+                if exec.standby_by_emu && exec.waking_since.is_none() {
+                    tracing::warn!(unit = %self.config.units[i].id, "待机命令下发后单元仍在运行");
+                }
+                exec.standby_by_emu = false;
+                exec.waking_since = None;
+            }
+            if exec
+                .waking_since
+                .is_some_and(|t| now.saturating_duration_since(t) >= run_timeout)
+            {
+                tracing::warn!(unit = %self.config.units[i].id, "唤醒超时");
+                exec.waking_since = None;
+            }
+            if u.health != Health::Online {
+                exec.zero_since = None;
+            }
+        }
+        let c = &self.state;
+        let station_ok = self.grid_flow.is_none()
+            && matches!(self.run_flow, RunFlow::Idle)
+            && !c.safe_zero_active
+            && !c.protect_latched
+            && !self.forced_zero();
+        let standby_enable = c.standby_enable;
+        let keep_one = c.pfr_enable || c.antireflux_enable;
+        let standby_ids: Vec<usize> = (0..n).filter(|&i| self.units[i].standby_by_emu).collect();
+
+        if !station_ok {
+            for u in &mut self.units {
+                u.zero_since = None;
+            }
+        } else if !standby_enable {
+            // 关闭自动待机：唤醒全部由 EMU 待机的单元。
+            for i in standby_ids {
+                if self.units[i].waking_since.is_none()
+                    && let Some(b) = self.config.units[i].points.run_cmd.clone()
+                    && self.pulse(i, b.key, now, out)
+                {
+                    self.units[i].waking_since = Some(now);
+                }
+            }
+        } else {
+            let discharging = p_target >= 0.0;
+            let cap = |u: &UnitInput| if discharging { u.dis } else { u.chg };
+            // 唤醒：目标超过在运单元容量的 EFFICIENT_MAX_LOAD 时，按容量从大到小唤醒。
+            let required = p_target.abs() / crate::allocate::EFFICIENT_MAX_LOAD;
+            let mut have: f64 = inputs.iter().filter(|u| u.eligible).map(cap).sum::<f64>()
+                + standby_ids
+                    .iter()
+                    .filter(|&&i| self.units[i].waking_since.is_some())
+                    .map(|&i| cap(&inputs[i]))
+                    .sum::<f64>();
+            let mut sleepers: Vec<usize> = standby_ids
+                .iter()
+                .copied()
+                .filter(|&i| {
+                    self.units[i].waking_since.is_none()
+                        && matches!(station.units[i].health, Health::Online)
+                })
+                .collect();
+            sleepers.sort_by(|&a, &b| cap(&inputs[b]).total_cmp(&cap(&inputs[a])));
+            for i in sleepers {
+                if have >= required - 1e-9 {
+                    break;
+                }
+                if let Some(b) = self.config.units[i].points.run_cmd.clone()
+                    && self.pulse(i, b.key, now, out)
+                {
+                    self.units[i].waking_since = Some(now);
+                    have += cap(&inputs[i]);
+                }
+            }
+
+            // 待机：分配为 0 持续 hold 时长。投入一次调频或防逆流时至少保留一台运行。
+            let hold = Duration::from_millis(self.config.standby_hold_ms);
+            let mut running = inputs.iter().filter(|u| u.eligible).count();
+            for i in 0..n {
+                let cfg = &self.config.units[i];
+                let pts = &cfg.points;
+                let capable =
+                    pts.standby_cmd.is_some() && pts.run_cmd.is_some() && pts.run_state.is_some();
+                let idle = !self.units[i].standby_by_emu
+                    && inputs[i].eligible
+                    && p_alloc[i].abs() < 1e-9
+                    && q_alloc[i].abs() < 1e-9
+                    && station.units[i].running == Some(true);
+                if !(capable && idle) {
+                    self.units[i].zero_since = None;
+                    continue;
+                }
+                let since = *self.units[i].zero_since.get_or_insert(now);
+                if now.saturating_duration_since(since) < hold || (keep_one && running <= 1) {
+                    continue;
+                }
+                let key = pts.standby_cmd.as_ref().unwrap().key.clone();
+                if self.pulse(i, key, now, out) {
+                    let exec = &mut self.units[i];
+                    exec.standby_by_emu = true;
+                    exec.standby_sent_at = Some(now);
+                    exec.zero_since = None;
+                    running -= 1;
+                }
+            }
+        }
+        self.state.standby_units = self.units.iter().filter(|u| u.standby_by_emu).count() as u32;
     }
 
     /// 更新规划层输入（电价表、计划曲线）。
@@ -934,6 +1248,19 @@ impl Controller {
         };
         let q_alloc = std::mem::take(&mut q.alloc);
         let q_left = q.unallocated;
+        self.step_standby(
+            station,
+            &AllocView {
+                inputs: &inputs,
+                p_alloc: &p_alloc.alloc,
+                q_alloc: &q_alloc,
+                p_target,
+            },
+            now,
+            out,
+        );
+        // 并离网切换中：暂停分配，保持当前设定（仍周期性重写，保持 PCS 看门狗存活）。
+        let hold = self.grid_flow.is_some();
 
         self.state.target_p = Some(p_alloc.alloc.iter().sum());
         self.state.target_q = Some(q_alloc.iter().sum());
@@ -972,7 +1299,9 @@ impl Controller {
             let exec = &mut self.units[i];
             let in_alloc = ids.contains(&i);
             // 非可控单元（离线、故障锁存）：若链路可用，设定清零。
-            let (p_want, q_want) = if in_alloc {
+            let (p_want, q_want) = if hold {
+                (exec.p_sent.unwrap_or(0.0), exec.q_sent.unwrap_or(0.0))
+            } else if in_alloc {
                 (p_alloc.alloc[i], q_alloc[i])
             } else {
                 (0.0, 0.0)
@@ -1143,7 +1472,20 @@ enum Cmd {
 }
 
 /// 由单元运行状态点归纳站运行状态：任一在线单元运行即为运行；全部已知停机为停机。
-fn derived_run_state(station: &StationState, commanded: Option<bool>) -> RunState {
+fn derived_run_state(
+    station: &StationState,
+    commanded: Option<bool>,
+    standby: &[bool],
+) -> RunState {
+    // EMU 自动待机的单元在逻辑上仍算运行：站没有停，只是暂时不需要它出力。
+    if station
+        .units
+        .iter()
+        .zip(standby)
+        .any(|(u, s)| *s && u.health == Health::Online)
+    {
+        return RunState::Running;
+    }
     let online: Vec<_> = station
         .units
         .iter()

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, clearToken, loggedIn, login, setToken } from './api'
+import ControlPanel from './components/ControlPanel.vue'
 import FieldBinding from './components/FieldBinding.vue'
 import Monitor from './components/Monitor.vue'
 import ScriptEditor from './components/ScriptEditor.vue'
@@ -9,7 +10,7 @@ import SystemPanel from './components/SystemPanel.vue'
 import InteractionHost from './components/InteractionHost.vue'
 import { hasPendingWork, mayLeave } from './composables/interaction'
 
-const tab = ref<'monitor' | 'system' | 'scripts' | 'fields'>('monitor')
+const tab = ref<'monitor' | 'control' | 'system' | 'scripts' | 'fields'>('monitor')
 
 const username = ref('')
 const password = ref('')
@@ -62,6 +63,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       <h1>后台</h1>
       <div class="tabs">
         <button class="btn" :class="{ active: tab === 'monitor' }" @click="switchTab('monitor')">点位监控</button>
+        <button class="btn" :class="{ active: tab === 'control' }" @click="switchTab('control')">站级控制</button>
         <button class="btn" :class="{ active: tab === 'system' }" @click="switchTab('system')">系统管理</button>
         <button class="btn" :class="{ active: tab === 'scripts' }" @click="switchTab('scripts')">脚本管理</button>
         <button class="btn" :class="{ active: tab === 'fields' }" @click="switchTab('fields')">字段映射</button>
@@ -69,6 +71,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       <button type="button" class="btn" @click="doLogout">退出登录</button>
     </div>
     <Monitor v-if="tab === 'monitor'" />
+    <ControlPanel v-else-if="tab === 'control'" />
     <SystemPanel v-else-if="tab === 'system'" />
     <ScriptEditor v-else-if="tab === 'scripts'" />
     <FieldBinding v-else />

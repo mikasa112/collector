@@ -262,9 +262,10 @@ async fn boot(
 ) {
     let devices: HashSet<String> = ["d1".to_string()].into();
     let token = tokio_util::sync::CancellationToken::new();
-    let (h, task) = collector_control::start(config(1), &devices, center, store, token.clone())
-        .await
-        .unwrap();
+    let (h, task) =
+        collector_control::start(config(1), &devices, center, store, token.clone(), None)
+            .await
+            .unwrap();
     (h, token, tokio::spawn(task))
 }
 

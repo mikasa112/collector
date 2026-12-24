@@ -4,6 +4,9 @@
   "stale_after_ms": 5000,
   "pfr": { "f_nominal_hz": 50.0, "deadband_hz": 0.03, "droop_pct": 3.0, "limit_pct": 10.0 },
   "antireflux": { "margin_kw": 2.0, "load_rate_kw_s": 10.0 },
+  "grid_switch_timeout_ms": 30000,
+  "standby_hold_ms": 60000,
+  "event_retention": 10000,
   "peak_shaving": { "valley_kw": -100.0, "peak_kw": 125.0, "sharp_kw": 125.0, "flat_kw": 0.0 },
   "grid": {
     "device": "meter",
@@ -29,7 +32,10 @@
         "fault": "faultSummary",
         "run_state": "runState",
         "run_cmd": "startCmd",
-        "stop_cmd": "stopCmd"
+        "stop_cmd": "stopCmd",
+        "standby_cmd": "standbyCmd",
+        "grid_mode": { "key": "gridMode", "on_grid": 0, "off_grid": 1 },
+        "grid_mode_cmd": { "key": "gridModeCmd", "on_grid": 0, "off_grid": 1 }
       },
       "p_rated_kw": 125.0,
       "s_rated_kva": 138.0,

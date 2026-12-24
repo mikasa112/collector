@@ -224,3 +224,117 @@ test('config form roundtrip retains IEC104 options and device extensions', async
     assert.equal(saved.program.north_modbus, undefined)
   } finally { f.close() }
 })
+
+// ---------------------------------------------------------------- 站级控制
+
+test('tariff save sends empty prices as null and clears dirty state', async () => {
+  let saved
+  const f = fixture('TariffEditor', {
+    isAdmin: () => true,
+    getTariff: async () => ({ periods: [{ start: '00:00', end: '24:00', period_type: 'flat' }], prices: { sharp: null, peak: 1.2, flat: null, valley: null } }),
+    putTariff: async (t) => { saved = t },
+  })
+  try {
+    await flush()
+    assert.equal(f.state.dirty, false)
+    f.state.tariff.prices.peak = ''
+    f.state.addPeriod()
+    assert.equal(f.state.tariff.periods[1].start, '24:00', '新时段接在上一段之后')
+    assert.equal(f.state.dirty, true)
+    assert.equal(await f.state.save(), true)
+    assert.equal(saved.prices.peak, null)
+    assert.equal(f.state.dirty, false)
+  } finally { f.close() }
+})
+
+test('tariff validation errors from the server keep the draft', async () => {
+  const f = fixture('TariffEditor', {
+    isAdmin: () => true,
+    getTariff: async () => ({ periods: [], prices: { sharp: null, peak: null, flat: null, valley: null } }),
+    putTariff: async () => { throw new (class extends Error {})('时段 08:00-24:00 未配置') },
+  })
+  try {
+    await flush()
+    f.state.addPeriod()
+    assert.equal(await f.state.save(), false)
+    assert.equal(f.state.dirty, true, '保存失败保留草稿')
+  } finally { f.close() }
+})
+
+test('curve form splits dates, creates without id and updates with id', async () => {
+  const calls = []
+  const f = fixture('CurveEditor', {
+    isAdmin: () => true,
+    listCurves: async () => ({ data: [{ id: 7, name: 'a', enabled: true, rule: { kind: 'weekdays', days: [1] }, segments: [{ start: '00:00', end: '24:00', p_kw: 5 }] }] }),
+    createCurve: async (c) => { calls.push(['create', c]); return { id: 8 } },
+    updateCurve: async (c) => { calls.push(['update', c]) },
+  })
+  try {
+    await flush()
+    await f.state.startEdit()
+    f.state.editing.name = '节假日'
+    f.state.setRuleKind('dates')
+    f.state.datesText = '2026-12-31, 2027-01-01\n2027-01-02'
+    f.state.editing.segments[0].p_kw = '-30'
+    assert.equal(await f.state.save(), true)
+    const [kind, body] = calls[0]
+    assert.equal(kind, 'create')
+    assert.equal('id' in body, false, '新建不带 id')
+    assert.deepEqual(body.rule, { kind: 'dates', dates: ['2026-12-31', '2027-01-01', '2027-01-02'] })
+    assert.equal(body.segments[0].p_kw, -30, '数值字段转为数字')
+    assert.equal(f.state.editing, null)
+
+    await f.state.startEdit(f.state.curves[0])
+    f.state.toggleDay(3)
+    assert.equal(await f.state.save(), true)
+    assert.equal(calls[1][0], 'update')
+    assert.deepEqual(calls[1][1].rule.days, [1, 3])
+  } finally { f.close() }
+})
+
+test('event log appends older pages using the last id and resets on filter change', async () => {
+  const queries = []
+  const page = (from) => Array.from({ length: 100 }, (_, i) => ({ id: from - i, at: '', kind: 'mode', level: 'info', message: '' }))
+  const f = fixture('EventLog', {
+    listEvents: async (q) => { queries.push(q); return { data: q.before ? page(q.before - 1).slice(0, 10) : page(500) } },
+  })
+  try {
+    await flush()
+    assert.equal(f.state.events.length, 100)
+    assert.equal(f.state.exhausted, false)
+    await f.state.load(true)
+    assert.equal(queries[1].before, 401, '下一页从本页最小 id 之前开始')
+    assert.equal(f.state.events.length, 110)
+    assert.equal(f.state.exhausted, true, '不足一页即到底')
+    f.state.kind = 'protect'
+    await f.state.load()
+    assert.equal(queries[2].kind, 'protect')
+    assert.equal(queries[2].before, undefined)
+    assert.equal(f.state.events.length, 100)
+  } finally { f.close() }
+})
+
+test('dangerous control actions need confirmation; cancel sends nothing', async () => {
+  const writes = []
+  const f = fixture('ControlStatus', {
+    isAdmin: () => true,
+    getControlStatus: async () => ({ ready: true, units: [], auto_blockers: [], mode: 0, p_set: 0, rated_p_kw: 100 }),
+    writeEmu: async (p, v) => { writes.push([p, v]) },
+  })
+  try {
+    await flush()
+    const estop = f.state.send(5003, 1, '急停', true)
+    await flush()
+    f.interaction.answer('cancel')
+    assert.equal(await estop, false)
+    assert.equal(writes.length, 0, '取消后不下发')
+    const again = f.state.send(5003, 1, '急停', true)
+    await flush()
+    f.interaction.answer('confirm')
+    assert.equal(await again, true)
+    assert.deepEqual(writes, [[5003, 1]])
+    f.state.pSet = 42
+    await f.state.sendPSet()
+    assert.deepEqual(writes[1], [4005, 42])
+  } finally { f.close() }
+})

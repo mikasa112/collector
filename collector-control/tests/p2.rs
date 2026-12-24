@@ -541,6 +541,7 @@ async fn end_to_end_write_through_command_service_reaches_device() {
         center,
         memory_store().await,
         token.clone(),
+        None,
     )
     .await
     .unwrap();
@@ -572,9 +573,9 @@ async fn end_to_end_write_through_command_service_reaches_device() {
         center,
         Origin::Api,
         "emu".into(),
-        DownDataPoint::by_id(5005, Val::U8(1)),
+        DownDataPoint::by_id(4008, Val::F64(380.0)),
     );
-    assert!(unsupported.is_err());
+    assert!(unsupported.is_err(), "VF 电压给定尚未实现");
 
     commands
         .submit_one(

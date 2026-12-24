@@ -264,3 +264,178 @@ export async function setPoints(points: SetPointParam[]): Promise<void> {
 
 export interface ConfigState { config_path: string; active_script_dir: string; restart_required: boolean }
 export function getConfigState(): Promise<ConfigState> { return request<ConfigState>('/v1/system/config-state') }
+
+// ---------------------------------------------------------------- 站级控制（/v1/control/*）
+
+export interface ControlUnit {
+  id: string
+  /** 0 在线 1 离线 2 故障 3 未绑定 */
+  health: number
+  reason: string | null
+  p: number | null
+  q: number | null
+  soc: number | null
+  p_alloc: number | null
+  q_alloc: number | null
+  running: boolean | null
+  off_grid: boolean | null
+}
+
+export interface ControlStatus {
+  ready: boolean
+  /** 0 就地 1 远程 */
+  authority: number
+  /** 0 手动 1 自动 */
+  mode: number
+  /** 0 停机 1 启动中 2 运行 3 停机中 4 故障 */
+  run_state: number
+  auto_strategy: number
+  plan_source: number
+  plan_p: number | null
+  target_p: number | null
+  target_q: number | null
+  station_p: number | null
+  station_q: number | null
+  soc: number | null
+  protect_latched: boolean
+  protect_code: number
+  estop_active: boolean
+  safe_zero_active: boolean
+  safe_zero_remaining_s: number
+  off_grid: boolean | null
+  grid_mode_mismatch: boolean
+  /** 0 空闲 1 切换中 2 成功 3 失败 */
+  grid_switch_state: number
+  standby_enable: boolean
+  standby_units: number
+  soc_min: number
+  soc_max: number
+  p_set: number
+  q_set: number
+  soc_balance_ctrl: number
+  antireflux_enable: boolean
+  pfr_enable: boolean
+  agc_enable: boolean
+  avc_enable: boolean
+  cmd_last_id: number
+  cmd_last_point: number
+  /** 0 无 1 执行中 2 已确认 3 失败 4 部分成功 5 结果未知 */
+  cmd_last_status: number
+  cmd_last_error: number
+  config_version: number
+  rated_p_kw: number
+  auto_permitted: boolean
+  auto_blockers: string[]
+  units: ControlUnit[]
+}
+
+export function getControlStatus(): Promise<ControlStatus> {
+  return request<ControlStatus>('/v1/control/status')
+}
+
+/**
+ * 写 emu 点位。与北向、Lua 共用一套准入规则，被拒绝时抛出 ApiError（含原因）。
+ * 回执只表示已接受，执行结果看状态中的 cmd_last_*。
+ */
+export function writeEmu(point_id: number, value: number): Promise<void> {
+  return setPoints([{ dev_id: 'emu', point_id, value }])
+}
+
+export type PeriodType = 'sharp' | 'peak' | 'flat' | 'valley'
+
+export interface TariffPeriod {
+  start: string
+  end: string
+  period_type: PeriodType
+}
+
+export interface Prices {
+  sharp: number | null
+  peak: number | null
+  flat: number | null
+  valley: number | null
+}
+
+export interface Tariff {
+  periods: TariffPeriod[]
+  prices: Prices
+}
+
+export function getTariff(): Promise<Tariff> {
+  return request<Tariff>('/v1/control/tariff')
+}
+
+export function putTariff(tariff: Tariff): Promise<void> {
+  return request<void>('/v1/control/tariff', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(tariff),
+  })
+}
+
+export type CurveRule = { kind: 'weekdays'; days: number[] } | { kind: 'dates'; dates: string[] }
+
+export interface CurveSegment {
+  start: string
+  end: string
+  p_kw: number
+}
+
+export interface PlanCurve {
+  id: number
+  name: string
+  enabled: boolean
+  rule: CurveRule
+  segments: CurveSegment[]
+}
+
+export function listCurves(): Promise<{ data: PlanCurve[]; total: number }> {
+  return listRequest<PlanCurve>('/v1/control/curves')
+}
+
+export function createCurve(curve: Omit<PlanCurve, 'id'>): Promise<{ id: number }> {
+  return request<{ id: number }>('/v1/control/curves', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(curve),
+  })
+}
+
+export function updateCurve(curve: PlanCurve): Promise<void> {
+  return request<void>(`/v1/control/curves/${curve.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(curve),
+  })
+}
+
+export function deleteCurve(id: number): Promise<void> {
+  return request<void>(`/v1/control/curves/${id}`, { method: 'DELETE' })
+}
+
+export type EventKind = 'command' | 'mode' | 'protect' | 'run' | 'unit' | 'system'
+export type EventLevel = 'info' | 'warn' | 'alarm'
+
+export interface ControlEvent {
+  id: number
+  at: string
+  kind: EventKind
+  level: EventLevel
+  message: string
+}
+
+export interface EventFilter {
+  before?: number
+  kind?: EventKind
+  min_level?: EventLevel
+  limit?: number
+}
+
+export function listEvents(filter: EventFilter = {}): Promise<{ data: ControlEvent[]; total: number }> {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(filter)) {
+    if (v !== undefined && v !== '') q.set(k, String(v))
+  }
+  const qs = q.toString()
+  return listRequest<ControlEvent>(`/v1/control/events${qs ? `?${qs}` : ''}`)
+}

@@ -33,6 +33,8 @@ pub enum UnitField {
     Running = 7,
     LinkMeanMs = 8,
     Soh = 10,
+    /// 0 并网 1 离网；未配置并离网状态点时为不可用
+    GridMode = 13,
     PAlloc = 15,
     QAlloc = 16,
 }
@@ -334,6 +336,14 @@ impl EmuTable {
                 |u| u.soh.map(Val::F64),
             );
             unit_slot(
+                UnitField::GridMode,
+                "grid_mode",
+                name("并离网状态"),
+                None,
+                &zero_b,
+                |u| u.off_grid.map(|v| Val::U8(v as u8)),
+            );
+            unit_slot(
                 UnitField::PAlloc,
                 "p_alloc",
                 name("有功分配值"),
@@ -448,6 +458,34 @@ impl EmuTable {
         self.add(2212, "plan.source", "规划来源", None, &zero_u, |s| {
             Some(Val::U32(s.control.plan_source))
         });
+        self.add(
+            2213,
+            "standby.units",
+            "自动待机单元数",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.control.standby_units)),
+        );
+        self.add(
+            2008,
+            "status.grid_mode",
+            "PCS并网状态",
+            None,
+            &zero_b,
+            move |s| s.control.off_grid.map(|v| Val::U8(v as u8)),
+        );
+        self.add(
+            2009,
+            "status.grid_mode_mismatch",
+            "并离网状态不一致",
+            None,
+            &zero_b,
+            move |s| {
+                s.control
+                    .off_grid
+                    .map(|_| Val::U8(s.control.grid_mode_mismatch as u8))
+            },
+        );
 
         // 2201–2211 控制状态
         self.add(

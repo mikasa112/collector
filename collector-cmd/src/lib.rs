@@ -172,8 +172,11 @@ async fn start_control(
     if !program.enable {
         return Ok(None);
     }
-    let config =
-        collector_control::ControlConfig::load(&program.conf_path).map_err(|e| e.to_string())?;
+    let conf_path = program.conf_path.clone();
+    let config = collector_control::ControlConfig::load(&conf_path).map_err(|e| e.to_string())?;
+    // EMU 重启（5004）时重新读取同一个配置文件。
+    let reload: collector_control::Reload =
+        std::sync::Arc::new(move || collector_control::ControlConfig::load(&conf_path));
     let pool = collector_core::utils::database::get_database().map_err(|e| e.to_string())?;
     let store = collector_control::Store::open(pool)
         .await
@@ -184,6 +187,7 @@ async fn start_control(
         collector_core::center::data_center(),
         store,
         shutdown.child_token(),
+        Some(reload),
     )
     .await
     .map_err(|e| e.to_string())?;

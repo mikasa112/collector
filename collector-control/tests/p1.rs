@@ -369,6 +369,7 @@ async fn runtime_publishes_emu_immediately_then_follows_data_and_marks_stop() {
         center,
         memory_store().await,
         token.clone(),
+        None,
     )
     .await
     .unwrap();
@@ -421,7 +422,7 @@ async fn start_rejects_invalid_config_without_publishing() {
     let token = tokio_util::sync::CancellationToken::new();
     let store = memory_store().await;
     assert!(
-        collector_control::start(cfg, &devices(&["meter"]), center, store, token)
+        collector_control::start(cfg, &devices(&["meter"]), center, store, token, None)
             .await
             .is_err()
     );

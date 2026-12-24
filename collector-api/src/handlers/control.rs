@@ -132,6 +132,28 @@ pub struct StatusView {
     pub protect_code: u32,
     pub estop_active: bool,
     pub safe_zero_active: bool,
+    pub safe_zero_remaining_s: u32,
+    /// None 未知，true 离网，false 并网。
+    pub off_grid: Option<bool>,
+    pub grid_mode_mismatch: bool,
+    pub grid_switch_state: u8,
+    pub standby_enable: bool,
+    pub standby_units: u32,
+    pub soc_min: f64,
+    pub soc_max: f64,
+    pub p_set: f64,
+    pub q_set: f64,
+    pub soc_balance_ctrl: u32,
+    pub antireflux_enable: bool,
+    pub pfr_enable: bool,
+    pub agc_enable: bool,
+    pub avc_enable: bool,
+    pub cmd_last_id: u32,
+    pub cmd_last_point: u32,
+    pub cmd_last_status: u8,
+    pub cmd_last_error: u32,
+    pub config_version: u32,
+    pub rated_p_kw: f64,
     pub auto_permitted: bool,
     pub auto_blockers: Vec<String>,
     pub units: Vec<UnitView>,
@@ -145,6 +167,10 @@ pub struct UnitView {
     pub p: Option<f64>,
     pub soc: Option<f64>,
     pub p_alloc: Option<f64>,
+    pub q: Option<f64>,
+    pub q_alloc: Option<f64>,
+    pub running: Option<bool>,
+    pub off_grid: Option<bool>,
 }
 
 #[handler]
@@ -168,6 +194,27 @@ pub async fn status(depot: &mut Depot) -> ApiResult<ObjResponse<StatusView>> {
         protect_code: c.protect_code,
         estop_active: c.estop_active,
         safe_zero_active: c.safe_zero_active,
+        safe_zero_remaining_s: c.safe_zero_remaining_s,
+        off_grid: c.off_grid,
+        grid_mode_mismatch: c.grid_mode_mismatch,
+        grid_switch_state: c.grid_switch_state.code(),
+        standby_enable: c.standby_enable,
+        standby_units: c.standby_units,
+        soc_min: c.soc_min,
+        soc_max: c.soc_max,
+        p_set: c.p_set,
+        q_set: c.q_set,
+        soc_balance_ctrl: c.soc_balance_ctrl,
+        antireflux_enable: c.antireflux_enable,
+        pfr_enable: c.pfr_enable,
+        agc_enable: c.agc_enable,
+        avc_enable: c.avc_enable,
+        cmd_last_id: c.cmd_last_id,
+        cmd_last_point: c.cmd_last_point,
+        cmd_last_status: c.cmd_last_status.code(),
+        cmd_last_error: c.cmd_last_error,
+        config_version: s.config_version,
+        rated_p_kw: s.rated_p_kw,
         auto_permitted: s.auto_permitted,
         auto_blockers: s.auto_blockers.clone(),
         units: s
@@ -180,7 +227,48 @@ pub async fn status(depot: &mut Depot) -> ApiResult<ObjResponse<StatusView>> {
                 p: u.p,
                 soc: u.soc,
                 p_alloc: u.p_alloc,
+                q: u.q,
+                q_alloc: u.q_alloc,
+                running: u.running,
+                off_grid: u.off_grid,
             })
             .collect(),
     }))
+}
+
+/// 事件查询：`?before=<id>&kind=<command|mode|protect|run|unit|system>&min_level=<info|warn|alarm>&limit=<1-1000>`，
+/// 按 id 倒序。下一页把本页最小 id 作为 `before`。
+#[handler]
+pub async fn list_events(
+    req: &mut Request,
+    depot: &mut Depot,
+) -> ApiResult<ListResponse<collector_control::events::Event>> {
+    use collector_control::events::{EventKind, Level};
+    let handle = control(depot)?;
+    let kind = match req.query::<String>("kind") {
+        None => None,
+        Some(k) => Some(
+            EventKind::parse(&k)
+                .ok_or_else(|| ServiceError::InvalidParameter(format!("未知事件类型 `{k}`")))?,
+        ),
+    };
+    let min_level = match req.query::<String>("min_level") {
+        None => None,
+        Some(l) => Some(
+            Level::parse(&l)
+                .ok_or_else(|| ServiceError::InvalidParameter(format!("未知级别 `{l}`")))?,
+        ),
+    };
+    let q = collector_control::store::EventQuery {
+        before: req.query::<i64>("before"),
+        kind,
+        min_level,
+        limit: req.query::<u32>("limit").unwrap_or(100),
+    };
+    let events = handle
+        .events(&q)
+        .await
+        .map_err(|e| ServiceError::InternalError(e.to_string()))?;
+    let n = events.len();
+    Ok(ListResponse::ok(events, n))
 }

@@ -6,6 +6,7 @@ use crate::{handlers, middleware::auth::require_role, models::user::Role};
 pub(crate) fn router() -> Router {
     Router::with_path("control")
         .push(Router::with_path("status").get(handlers::control::status))
+        .push(Router::with_path("events").get(handlers::control::list_events))
         .push(
             Router::with_path("tariff")
                 .get(handlers::control::get_tariff)

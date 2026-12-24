@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
 
+use crate::events::{Draft, Event, EventKind, Level};
 use crate::model::ControlState;
 use crate::schedule::{PlanCurve, Tariff};
 
@@ -144,6 +145,22 @@ impl Store {
         )
         .execute(&pool)
         .await?;
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS t_control_event (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                level TEXT NOT NULL,
+                message TEXT NOT NULL
+            )",
+        )
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS i_control_event_kind ON t_control_event (kind, id)",
+        )
+        .execute(&pool)
+        .await?;
         Ok(Self { pool })
     }
 
@@ -239,4 +256,73 @@ impl Store {
         }
         Ok(())
     }
+
+    /// 批量写入事件，并只保留最近 `keep` 条。
+    pub async fn append_events(&self, events: &[(String, Draft)], keep: u32) -> StoreResult<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.pool.begin().await?;
+        for (at, e) in events {
+            sqlx::query(
+                "INSERT INTO t_control_event (at, kind, level, message) VALUES (?, ?, ?, ?)",
+            )
+            .bind(at)
+            .bind(e.kind.as_str())
+            .bind(e.level.as_str())
+            .bind(&e.message)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query(
+            "DELETE FROM t_control_event WHERE id <= (SELECT MAX(id) FROM t_control_event) - ?",
+        )
+        .bind(keep)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// 按 id 倒序分页：`before` 为上一页最小 id（不含），`kind`、`min_level` 可选过滤。
+    pub async fn list_events(&self, q: &EventQuery) -> StoreResult<Vec<Event>> {
+        let levels: Vec<&str> = [Level::Info, Level::Warn, Level::Alarm]
+            .into_iter()
+            .filter(|l| q.min_level.is_none_or(|m| *l >= m))
+            .map(Level::as_str)
+            .collect();
+        let rows = sqlx::query(
+            "SELECT id, at, kind, level, message FROM t_control_event
+             WHERE (?1 IS NULL OR id < ?1)
+               AND (?2 IS NULL OR kind = ?2)
+               AND level IN (SELECT value FROM json_each(?3))
+             ORDER BY id DESC LIMIT ?4",
+        )
+        .bind(q.before)
+        .bind(q.kind.map(EventKind::as_str))
+        .bind(serde_json::to_string(&levels)?)
+        .bind(q.limit.clamp(1, 1000))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                Some(Event {
+                    id: r.get("id"),
+                    at: r.get("at"),
+                    kind: EventKind::parse(r.get("kind"))?,
+                    level: Level::parse(r.get("level"))?,
+                    message: r.get("message"),
+                })
+            })
+            .collect())
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EventQuery {
+    pub before: Option<i64>,
+    pub kind: Option<EventKind>,
+    pub min_level: Option<Level>,
+    pub limit: u32,
 }

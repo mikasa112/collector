@@ -187,8 +187,6 @@ impl WritePoint {
     /// 本阶段尚未实现的功能：入口直接拒绝，避免“已接受”后无人执行。
     pub fn unsupported_reason(self) -> Option<&'static str> {
         match self {
-            Self::Restart => Some("EMU 重启尚未实现"),
-            Self::GridModeCmd => Some("并离网切换尚未实现"),
             Self::VfVSet
             | Self::VfFSet
             | Self::CcISet
@@ -391,6 +389,14 @@ pub fn check_state(point: WritePoint, state: &StationState) -> Result<(), String
     if point == WritePoint::PSet && c.mode != ControlMode::Manual {
         return Err("自动模式下拒绝并网有功给定".into());
     }
+    if c.grid_switch_state == crate::model::GridSwitchState::Switching
+        && matches!(
+            point,
+            WritePoint::RunCmd | WritePoint::Restart | WritePoint::GridModeCmd
+        )
+    {
+        return Err("并离网切换中，拒绝启停、重启与再次切换".into());
+    }
     Ok(())
 }
 
@@ -431,6 +437,12 @@ impl AdmissionPolicy for EmuAdmission {
         check_value(point, value, &state)
             .map_err(|e| CommandError::Invalid(format!("{}: {e}", point.key())))?;
         check_permission(point, origin, &state)
+            .map_err(|e| CommandError::Rejected(format!("{}: {e}", point.key())))?;
+        // 急停任何时候都放行：状态检查只针对其他命令。
+        if point == WritePoint::EStop {
+            return Ok(());
+        }
+        check_state(point, &state)
             .map_err(|e| CommandError::Rejected(format!("{}: {e}", point.key())))
     }
 }

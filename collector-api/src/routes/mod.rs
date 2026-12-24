@@ -122,6 +122,7 @@ mod tests {
             center,
             store,
             token.clone(),
+            None,
         )
         .await
         .unwrap();
@@ -222,6 +223,29 @@ mod tests {
             .send(&service)
             .await;
         assert_eq!(r.status_code, Some(StatusCode::OK));
+
+        // 事件：控制层启动事件异步写库，稍等片刻
+        let mut found = false;
+        for _ in 0..50 {
+            let mut r = TestClient::get(url("/events?limit=10&kind=system"))
+                .send(&service)
+                .await;
+            assert_eq!(r.status_code, Some(StatusCode::OK));
+            let body: serde_json::Value = r.take_json().await.unwrap();
+            if body["data"].as_array().is_some_and(|a| {
+                a.iter()
+                    .any(|e| e["message"].as_str().unwrap().contains("启动"))
+            }) {
+                found = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(found, "启动事件可查询");
+        let r = TestClient::get(url("/events?kind=bogus"))
+            .send(&service)
+            .await;
+        assert_eq!(r.status_code, Some(StatusCode::BAD_REQUEST));
 
         let mut r = TestClient::get(url("/status")).send(&service).await;
         let body: serde_json::Value = r.take_json().await.unwrap();

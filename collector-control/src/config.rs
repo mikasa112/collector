@@ -31,6 +31,15 @@ pub struct ControlConfig {
     /// 安全清零持续超过该时间后下发停机（默认 5 分钟）。
     #[serde(default = "default_safe_zero_timeout_ms")]
     pub safe_zero_timeout_ms: u64,
+    /// 并离网切换等待各单元到位的超时。
+    #[serde(default = "default_grid_switch_timeout_ms")]
+    pub grid_switch_timeout_ms: u64,
+    /// 自动待机：单元分配为 0 持续该时长后才下发待机。
+    #[serde(default = "default_standby_hold_ms")]
+    pub standby_hold_ms: u64,
+    /// 事件记录保留条数。
+    #[serde(default = "default_event_retention")]
+    pub event_retention: u32,
     /// 远程控制权下，给定超过该时间未刷新即视为失效。
     #[serde(default = "default_remote_setpoint_timeout_ms")]
     pub remote_setpoint_timeout_ms: u64,
@@ -101,6 +110,15 @@ fn default_safe_zero_timeout_ms() -> u64 {
     300_000
 }
 fn default_remote_setpoint_timeout_ms() -> u64 {
+    10_000
+}
+fn default_grid_switch_timeout_ms() -> u64 {
+    30_000
+}
+fn default_standby_hold_ms() -> u64 {
+    60_000
+}
+fn default_event_retention() -> u32 {
     10_000
 }
 fn default_confirm_tolerance_kw() -> f64 {
@@ -216,6 +234,44 @@ pub struct UnitPoints {
     pub estop_cmd: Option<Binding>,
     /// 故障复位命令点（可选）。
     pub reset_cmd: Option<Binding>,
+    /// 待机命令点（可选，写 1）；配置了它、`run_cmd` 与 `run_state` 的单元才会被自动待机。
+    pub standby_cmd: Option<Binding>,
+    /// 并离网状态（读）。
+    pub grid_mode: Option<ModeBinding>,
+    /// 并离网命令（写）。
+    pub grid_mode_cmd: Option<ModeBinding>,
+}
+
+/// 并离网状态/命令点：设备用哪个原始值表示并网、离网。缺省 0 并网、1 离网。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModeBinding {
+    pub key: String,
+    #[serde(default)]
+    pub on_grid: f64,
+    #[serde(default = "one")]
+    pub off_grid: f64,
+}
+
+impl ModeBinding {
+    /// 原始值 → 是否离网；不是两个约定值之一时为 None。
+    pub fn decode(&self, raw: f64) -> Option<bool> {
+        if raw == self.off_grid {
+            Some(true)
+        } else if raw == self.on_grid {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    pub fn encode(&self, off_grid: bool) -> f64 {
+        if off_grid {
+            self.off_grid
+        } else {
+            self.on_grid
+        }
+    }
 }
 
 /// 设备点位 key 与内部量的换算：`内部值 = 原始值 × scale × sign`。
@@ -314,7 +370,12 @@ impl ControlConfig {
         if self.stale_after_ms <= self.sample_interval_ms {
             errors.push("stale_after_ms 必须大于 sample_interval_ms".into());
         }
+        if self.event_retention == 0 {
+            errors.push("event_retention 必须大于 0".into());
+        }
         for (name, value) in [
+            ("grid_switch_timeout_ms", self.grid_switch_timeout_ms),
+            ("standby_hold_ms", self.standby_hold_ms),
             ("confirm_timeout_ms", self.confirm_timeout_ms),
             ("run_timeout_ms", self.run_timeout_ms),
             ("safe_zero_timeout_ms", self.safe_zero_timeout_ms),
@@ -466,11 +527,27 @@ fn check_unit(errors: &mut Vec<String>, ctx: &str, unit: &UnitConfig) {
         }
     }
     for (name, binding) in [
+        ("grid_mode", &p.grid_mode),
+        ("grid_mode_cmd", &p.grid_mode_cmd),
+    ] {
+        if let Some(b) = binding {
+            if b.key.trim().is_empty() {
+                errors.push(format!("{ctx}.points.{name}: key 不能为空"));
+            }
+            if !(b.on_grid.is_finite() && b.off_grid.is_finite()) || b.on_grid == b.off_grid {
+                errors.push(format!(
+                    "{ctx}.points.{name}: on_grid 与 off_grid 必须是不同的有限数"
+                ));
+            }
+        }
+    }
+    for (name, binding) in [
         ("soc", &p.soc),
         ("soh", &p.soh),
         ("run_state", &p.run_state),
         ("estop_cmd", &p.estop_cmd),
         ("reset_cmd", &p.reset_cmd),
+        ("standby_cmd", &p.standby_cmd),
     ] {
         if let Some(b) = binding {
             check_binding(errors, &format!("{ctx}.points.{name}"), b);

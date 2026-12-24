@@ -1,14 +1,21 @@
-//! 控制运行时：周期采样 → 处理写入 → 控制器一步 → 下发 → 发布 `emu` 状态。
+//! 控制运行时。
 //!
-//! 运行时独占控制器和采样状态。对外只提供 [`ControlHandle`]：最新状态的只读视图、
-//! 准入策略，以及电价表与计划曲线的管理。
+//! 结构分两层：
+//! - **监督层**（`start` 返回的任务）：持有跨实例不变的部分——状态通道、规划数据、存储、
+//!   事件与参数写库任务。对外的 [`ControlHandle`] 只引用这一层，所以 EMU 重启后句柄、
+//!   准入策略仍然有效。
+//! - **实例**（[`Instance`]）：一份配置对应一个实例，独占控制器、采样器与 `emu` 下行通道。
+//!   每周期：采样 → 处理写入 → 控制器一步 → 下发 → 发布 → 记录事件。
 //!
-//! 持久化不在控制循环里做：参数变化时把快照送进 watch 通道，由单独的任务写库，
-//! 磁盘慢不会拖慢控制周期。
+//! EMU 重启（5004）：先加载并校验新配置，失败则拒绝、原实例继续运行；成功则原实例清零并
+//! 确认（不停机）、释放下行通道，再用新配置建立新实例。
+//!
+//! 写库都不在控制循环里做：参数与事件经通道交给独立任务，磁盘慢不会拖慢控制周期。
 
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use collector_core::center::DataCenter;
@@ -22,13 +29,19 @@ use crate::command::{EmuAdmission, Write, WritePoint, check_state, check_value};
 use crate::config::{ConfigError, ControlConfig, EMU_DEVICE_ID, ExitAction};
 use crate::controller::{Controller, Dispatch, DispatchResult};
 use crate::emu::EmuTable;
+use crate::events::{Draft, Event, EventKind, Level};
 use crate::input::Sampler;
-use crate::model::{Health, StationState};
+use crate::model::{CmdStatus, Health, StationState, cmd_error};
 use crate::schedule::{PlanCurve, Tariff};
-use crate::store::{Persisted, Store, StoreError};
+use crate::store::{EventQuery, Persisted, Store, StoreError};
 
 /// `emu` 下行队列长度。写入在每个周期全部取出执行，这只是突发缓冲。
 const EMU_QUEUE: usize = 64;
+/// 事件写库队列长度；满时丢弃并计数。
+const EVENT_QUEUE: usize = 1024;
+
+/// 重新加载控制配置。由应用提供（通常是重新读取配置文件）。
+pub type Reload = Arc<dyn Fn() -> Result<ControlConfig, ConfigError> + Send + Sync>;
 
 /// 规划数据（电价表 + 计划曲线），整体替换。
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -45,6 +58,14 @@ pub enum ScheduleError {
     Store(#[from] StoreError),
 }
 
+fn load_f64(a: &AtomicU64) -> f64 {
+    f64::from_bits(a.load(Ordering::Relaxed))
+}
+
+fn rated_of(cfg: &ControlConfig) -> f64 {
+    cfg.units.iter().map(|u| u.p_rated_kw).sum()
+}
+
 /// 电价表与计划曲线的管理：校验 → 写库 → 推送给运行时，立即生效。
 ///
 /// 写操作串行执行（互斥锁），避免两个并发修改基于同一份旧数据各自覆盖。
@@ -53,7 +74,8 @@ pub struct ScheduleService {
     store: Store,
     tx: Arc<watch::Sender<Arc<ScheduleData>>>,
     lock: Arc<Mutex<()>>,
-    rated_kw: f64,
+    /// 全站额定有功，EMU 重启换配置后会变化。
+    rated_kw: Arc<AtomicU64>,
 }
 
 impl ScheduleService {
@@ -80,7 +102,7 @@ impl ScheduleService {
         by: Option<&str>,
     ) -> Result<u32, ScheduleError> {
         curve
-            .validate(self.rated_kw)
+            .validate(load_f64(&self.rated_kw))
             .map_err(ScheduleError::Invalid)?;
         let _g = self.lock.lock().await;
         let mut next = self.current().curves.clone();
@@ -134,6 +156,8 @@ impl ScheduleService {
 pub struct ControlHandle {
     state: watch::Receiver<Arc<StationState>>,
     schedule: ScheduleService,
+    store: Store,
+    event_drops: Arc<AtomicU64>,
 }
 
 impl ControlHandle {
@@ -147,12 +171,22 @@ impl ControlHandle {
     }
 
     /// `emu` 写入的准入策略。安装到 `CommandService` 后，外部写入才会被接受。
+    /// 跨 EMU 重启有效。
     pub fn admission(&self) -> Arc<dyn AdmissionPolicy> {
         Arc::new(EmuAdmission::new(self.state.clone()))
     }
 
     pub fn schedule(&self) -> &ScheduleService {
         &self.schedule
+    }
+
+    pub async fn events(&self, q: &EventQuery) -> Result<Vec<Event>, StoreError> {
+        self.store.list_events(q).await
+    }
+
+    /// 因写库队列满而丢弃的事件数（自启动以来）。
+    pub fn dropped_events(&self) -> u64 {
+        self.event_drops.load(Ordering::Relaxed)
     }
 }
 
@@ -166,22 +200,131 @@ pub enum StartError {
     Store(#[from] StoreError),
 }
 
-struct Runtime {
-    config: Arc<ControlConfig>,
+/// 跨实例不变的部分。
+struct Shared {
     center: &'static DataCenter,
+    store: Store,
+    known: Arc<HashSet<String>>,
+    state_tx: watch::Sender<Arc<StationState>>,
+    schedule_rx: watch::Receiver<Arc<ScheduleData>>,
+    rated_kw: Arc<AtomicU64>,
+    persist_tx: watch::Sender<Persisted>,
+    events_tx: mpsc::Sender<(String, Draft)>,
+    event_drops: Arc<AtomicU64>,
+    retention: Arc<AtomicU32>,
+    reload: Option<Reload>,
+    /// 命令编号跨实例连续，重启后不从 1 重新计数。
+    next_cmd: AtomicU32,
+}
+
+impl Shared {
+    fn emit(&self, d: Draft) {
+        let at = chrono::Local::now()
+            .format("%Y-%m-%d %H:%M:%S%.3f")
+            .to_string();
+        if self.events_tx.try_send((at, d)).is_err() {
+            let n = self.event_drops.fetch_add(1, Ordering::Relaxed) + 1;
+            tracing::warn!(dropped = n, "事件写库队列已满，丢弃事件");
+        }
+    }
+
+    fn next_cmd(&self) -> u32 {
+        self.next_cmd
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1)
+    }
+}
+
+/// 实例退出原因。
+enum Exit {
+    Shutdown,
+    Restart(Box<ControlConfig>),
+}
+
+/// 一份配置对应的控制实例。
+struct Instance {
+    config: Arc<ControlConfig>,
     table: EmuTable,
     sampler: Sampler,
     controller: Controller,
     rx: mpsc::Receiver<Vec<DownDataPoint>>,
-    tx: watch::Sender<Arc<StationState>>,
+    down_tx: mpsc::Sender<Vec<DownDataPoint>>,
     schedule: watch::Receiver<Arc<ScheduleData>>,
-    persist: watch::Sender<Persisted>,
-    next_cmd: u32,
+    prev: Option<StationState>,
+    restart: Option<ControlConfig>,
 }
 
-impl Runtime {
+impl Instance {
+    /// 建立实例：恢复参数、注册 `emu` 下行通道，返回初始状态（尚未发布）。
+    async fn create(
+        config: ControlConfig,
+        shared: &Shared,
+    ) -> Result<(Self, StationState), StartError> {
+        let config = Arc::new(config);
+        let mut controller = Controller::new(Arc::clone(&config));
+        if let Some(p) = shared.store.load_params().await? {
+            controller.restore(&p);
+            if p.estop_active {
+                tracing::warn!("恢复急停锁存：需要故障复归后才能运行");
+            }
+        }
+        let mut schedule = shared.schedule_rx.clone();
+        let s = schedule.borrow_and_update().clone();
+        controller.set_schedule(s.tariff.clone(), s.curves.clone());
+
+        let (down_tx, rx) = mpsc::channel(EMU_QUEUE);
+        shared
+            .center
+            .attach_downlink(EMU_DEVICE_ID, down_tx.clone())
+            .map_err(|e| StartError::Downlink(e.to_string()))?;
+
+        controller.set_ready(true);
+        let mut sampler = Sampler::new(Arc::clone(&config));
+        let table = EmuTable::new(&config);
+        // 启动时只发布状态，不下发：第一个周期才开始控制。
+        let mut initial = sampler.sample(shared.center, Instant::now());
+        initial.control = controller.state().clone();
+        shared.center.ingest(EMU_DEVICE_ID, table.render(&initial));
+        shared
+            .rated_kw
+            .store(rated_of(&config).to_bits(), Ordering::Relaxed);
+        shared
+            .retention
+            .store(config.event_retention, Ordering::Relaxed);
+        Ok((
+            Self {
+                config,
+                table,
+                sampler,
+                controller,
+                rx,
+                down_tx,
+                schedule,
+                prev: Some(initial.clone()),
+                restart: None,
+            },
+            initial,
+        ))
+    }
+
+    async fn run(&mut self, shared: &Shared, token: &CancellationToken) -> Exit {
+        let mut tick = interval(Duration::from_millis(self.config.sample_interval_ms));
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        tick.tick().await; // 首个 tick 立即返回
+        loop {
+            tokio::select! {
+                _ = token.cancelled() => return Exit::Shutdown,
+                _ = tick.tick() => {}
+            }
+            self.cycle(shared, Instant::now());
+            if let Some(cfg) = self.restart.take() {
+                return Exit::Restart(Box::new(cfg));
+            }
+        }
+    }
+
     /// 一个控制周期。
-    fn cycle(&mut self, now: Instant) {
+    fn cycle(&mut self, shared: &Shared, now: Instant) {
         if self.schedule.has_changed().unwrap_or(false) {
             let s = self.schedule.borrow_and_update().clone();
             self.controller
@@ -189,30 +332,47 @@ impl Runtime {
         }
         self.controller
             .set_wall_clock(chrono::Local::now().naive_local());
-        let mut station = self.sampler.sample(self.center, now);
+        let mut station = self.sampler.sample(shared.center, now);
         // 写入按当前状态再检查一次后执行（准入时的状态可能已经过时）。
         station.control = self.controller.state().clone();
         while let Ok(batch) = self.rx.try_recv() {
             for point in batch {
-                self.apply(point, &station, now);
+                self.apply(shared, point, &station, now);
                 station.control = self.controller.state().clone();
             }
         }
         let actions = self.controller.step(&mut station, now);
-        self.dispatch(actions);
+        self.dispatch(shared, actions);
         // 值相同时 send_if_modified 不唤醒写库任务。
         let snapshot = self.controller.persisted();
-        self.persist.send_if_modified(|p| {
+        shared.persist_tx.send_if_modified(|p| {
             let changed = *p != snapshot;
             if changed {
                 *p = snapshot;
             }
             changed
         });
-        self.publish(station);
+        station.control.heartbeat = self.controller.bump_heartbeat();
+        if let Some(prev) = &self.prev {
+            for d in crate::events::diff(prev, &station) {
+                shared.emit(d);
+            }
+        }
+        shared
+            .center
+            .ingest(EMU_DEVICE_ID, self.table.render(&station));
+        let station = Arc::new(station);
+        shared.state_tx.send_replace(Arc::clone(&station));
+        self.prev = Some((*station).clone());
     }
 
-    fn apply(&mut self, point: DownDataPoint, station: &StationState, now: Instant) {
+    fn apply(
+        &mut self,
+        shared: &Shared,
+        point: DownDataPoint,
+        station: &StationState,
+        now: Instant,
+    ) {
         let Some(wp) = WritePoint::resolve(&point.point) else {
             tracing::warn!(point = ?point.point, "emu 收到未知写入点，忽略");
             return;
@@ -221,23 +381,72 @@ impl Runtime {
             tracing::warn!(point = wp.key(), "emu 写入值不是数值，忽略");
             return;
         };
+        let id = shared.next_cmd();
         let check = check_value(wp, value, station)
             .and_then(|_| check_state(wp, station))
             .and_then(|_| wp.unsupported_reason().map_or(Ok(()), |r| Err(r.into())));
-        self.next_cmd = self.next_cmd.wrapping_add(1);
         if let Err(why) = check {
             tracing::warn!(point = wp.key(), value, %why, "emu 写入在执行前被拒绝");
-            self.controller.reject(self.next_cmd, wp, now);
+            self.controller.reject(id, wp, cmd_error::STATE, now);
+            shared.emit(Draft::new(
+                EventKind::Command,
+                Level::Warn,
+                format!("命令 #{id} {} = {value} 执行前被拒绝：{why}", wp.key()),
+            ));
+            return;
+        }
+        if wp == WritePoint::Restart {
+            self.request_restart(shared, id, now);
             return;
         }
         tracing::info!(point = wp.key(), value, "emu 写入");
+        shared.emit(Draft::new(
+            EventKind::Command,
+            Level::Info,
+            format!("命令 #{id} {} = {value}", wp.key()),
+        ));
         self.controller
-            .apply_write(self.next_cmd, Write { point: wp, value }, now);
+            .apply_write(id, Write { point: wp, value }, now);
     }
 
-    fn dispatch(&mut self, actions: Vec<(usize, Dispatch)>) {
+    /// EMU 重启：先加载并校验新配置，通过后才在本周期结束时退出实例。
+    fn request_restart(&mut self, shared: &Shared, id: u32, now: Instant) {
+        let loaded = match &shared.reload {
+            None => Err("应用未提供配置重载".to_string()),
+            Some(reload) => reload()
+                .and_then(|cfg| cfg.validate(&shared.known).map(|_| cfg))
+                .map_err(|e| e.to_string()),
+        };
+        match loaded {
+            Ok(cfg) => {
+                shared.emit(Draft::new(
+                    EventKind::System,
+                    Level::Warn,
+                    format!(
+                        "命令 #{id} EMU 重启：配置版本 {} → {}",
+                        self.config.version, cfg.version
+                    ),
+                ));
+                self.controller
+                    .seed_command(id, WritePoint::Restart, CmdStatus::Executing);
+                self.restart = Some(cfg);
+            }
+            Err(why) => {
+                tracing::error!(%why, "EMU 重启被拒绝：新配置无效");
+                self.controller
+                    .reject(id, WritePoint::Restart, cmd_error::CONFIG_INVALID, now);
+                shared.emit(Draft::new(
+                    EventKind::System,
+                    Level::Alarm,
+                    format!("命令 #{id} EMU 重启被拒绝，原控制层继续运行：{why}"),
+                ));
+            }
+        }
+    }
+
+    fn dispatch(&mut self, shared: &Shared, actions: Vec<(usize, Dispatch)>) {
         for (unit, d) in actions {
-            let result = match self.center.try_dispatch(&d.device, d.points) {
+            let result = match shared.center.try_dispatch(&d.device, d.points) {
                 Ok(()) => DispatchResult::Queued,
                 Err(e) => {
                     tracing::warn!(device = %d.device, error = %e, "下发失败");
@@ -248,24 +457,18 @@ impl Runtime {
         }
     }
 
-    fn publish(&mut self, mut station: StationState) {
-        station.control.heartbeat = self.controller.bump_heartbeat();
-        self.center
-            .ingest(EMU_DEVICE_ID, self.table.render(&station));
-        self.tx.send_replace(Arc::new(station));
-    }
-
-    /// 优雅退出：先清零并等待确认，再按 `exit_action` 停机或交给 PCS 看门狗。
-    async fn shutdown(&mut self, period: Duration) {
+    /// 停止实例：清零并等待确认；`stop` 时再停机。最后保存参数、释放下行通道。
+    async fn stop(mut self, shared: &Shared, stop: bool) -> Controller {
         self.controller.set_ready(false);
-        let station = self.sampler.sample(self.center, Instant::now());
+        let station = self.sampler.sample(shared.center, Instant::now());
         let zero = self.controller.shutdown_actions(&station, false);
-        self.dispatch(zero);
+        self.dispatch(shared, zero);
 
+        let period = Duration::from_millis(self.config.sample_interval_ms);
         let tol = self.config.confirm_tolerance_kw;
         let deadline = Instant::now() + Duration::from_millis(self.config.confirm_timeout_ms);
         loop {
-            let s = self.sampler.sample(self.center, Instant::now());
+            let s = self.sampler.sample(shared.center, Instant::now());
             let settled = s.units.iter().all(|u| {
                 !matches!(u.health, Health::Online | Health::Faulted)
                     || u.p.is_none_or(|p| p.abs() <= tol)
@@ -274,26 +477,39 @@ impl Runtime {
                 break;
             }
             if Instant::now() >= deadline {
-                tracing::warn!("退出时清零未在确认超时内完成");
+                tracing::warn!("停止时清零未在确认超时内完成");
+                shared.emit(Draft::new(
+                    EventKind::System,
+                    Level::Warn,
+                    "停止控制层时清零未在确认超时内完成",
+                ));
                 break;
             }
             tokio::time::sleep(period).await;
         }
-        if self.config.exit_action == ExitAction::Stop {
-            let s = self.sampler.sample(self.center, Instant::now());
+        if stop {
+            let s = self.sampler.sample(shared.center, Instant::now());
             let actions = self.controller.shutdown_actions(&s, true);
-            self.dispatch(actions);
+            self.dispatch(shared, actions);
         }
-        let mut s = self.sampler.sample(self.center, Instant::now());
+        let mut s = self.sampler.sample(shared.center, Instant::now());
         s.control = self.controller.state().clone();
-        self.tx.send_replace(Arc::new(s));
+        shared.state_tx.send_replace(Arc::new(s));
         // 让读取方看到控制层已停止，而不是继续读到最后一次的“正常”值。
-        self.center
+        shared
+            .center
             .ingest(EMU_DEVICE_ID, vec![DataPoint::comm_status(true)]);
+        if let Err(e) = shared.store.save_params(&self.controller.persisted()).await {
+            tracing::error!(error = %e, "停止时保存控制参数失败");
+        }
+        shared
+            .center
+            .detach_owned_downlink(EMU_DEVICE_ID, &self.down_tx);
+        self.controller
     }
 }
 
-/// 写库任务：参数快照变化即写入。写失败只记日志并在下次变化时重试，不影响控制。
+/// 参数写库任务：快照变化即写入。写失败只记日志并在下次变化时重试，不影响控制。
 async fn persist_loop(store: Store, mut rx: watch::Receiver<Persisted>) {
     while rx.changed().await.is_ok() {
         let p = rx.borrow_and_update().clone();
@@ -303,102 +519,147 @@ async fn persist_loop(store: Store, mut rx: watch::Receiver<Persisted>) {
     }
 }
 
+/// 事件写库任务：攒批写入，减少事务次数。
+async fn event_loop(store: Store, mut rx: mpsc::Receiver<(String, Draft)>, keep: Arc<AtomicU32>) {
+    let mut batch = Vec::with_capacity(64);
+    while rx.recv_many(&mut batch, 64).await > 0 {
+        if let Err(e) = store
+            .append_events(&batch, keep.load(Ordering::Relaxed))
+            .await
+        {
+            tracing::error!(error = %e, n = batch.len(), "写入控制事件失败");
+        }
+        batch.clear();
+    }
+}
+
 /// 校验配置、读取持久化数据、注册 `emu` 下行通道、立即发布一次状态，并返回交给
 /// `ShutdownManager::spawn` 的运行任务。
 ///
 /// 首次发布在返回前完成，调用方随后启动的北向服务因此一定能看到 `emu` 设备。
 /// 准入策略需要调用方通过 [`ControlHandle::admission`] 自行安装；安装前 `CommandService`
 /// 的默认状态会拒绝写入，所以不会有未经准入的写入到达运行时。
+///
+/// `reload` 用于 EMU 重启（5004）重新读取配置；为 `None` 时重启命令被拒绝。
 pub async fn start(
     config: ControlConfig,
     known_devices: &HashSet<String>,
     center: &'static DataCenter,
     store: Store,
     token: CancellationToken,
+    reload: Option<Reload>,
 ) -> Result<(ControlHandle, impl Future<Output = ()> + Send + 'static), StartError> {
     config.validate(known_devices)?;
-    let config = Arc::new(config);
-
-    let mut controller = Controller::new(Arc::clone(&config));
-    let saved = store.load_params().await?;
-    if let Some(p) = &saved {
-        controller.restore(p);
-        if p.estop_active {
-            tracing::warn!("恢复急停锁存：需要故障复归后才能运行");
-        }
-    }
     let schedule = ScheduleData {
         tariff: store.load_tariff().await?,
         curves: store.load_curves().await?,
     };
-    controller.set_schedule(schedule.tariff.clone(), schedule.curves.clone());
     let (schedule_tx, schedule_rx) = watch::channel(Arc::new(schedule));
-    let (persist_tx, persist_rx) = watch::channel(controller.persisted());
+    let (events_tx, events_rx) = mpsc::channel(EVENT_QUEUE);
+    let rated_kw = Arc::new(AtomicU64::new(rated_of(&config).to_bits()));
+    let retention = Arc::new(AtomicU32::new(config.event_retention));
+    let event_drops = Arc::new(AtomicU64::new(0));
+    let (persist_tx, persist_rx) = watch::channel(Persisted::default());
+    // 状态通道先用占位，实例建立后立即替换为初始状态。
+    let (state_tx, state_rx) = watch::channel(Arc::new(StationState::placeholder()));
+    let shared = Shared {
+        center,
+        store: store.clone(),
+        known: Arc::new(known_devices.clone()),
+        state_tx,
+        schedule_rx,
+        rated_kw: Arc::clone(&rated_kw),
+        persist_tx,
+        events_tx,
+        event_drops: Arc::clone(&event_drops),
+        retention: Arc::clone(&retention),
+        reload,
+        next_cmd: AtomicU32::new(0),
+    };
+    let version = config.version;
+    let (first, initial) = Instance::create(config, &shared).await?;
+    shared.persist_tx.send_replace(first.controller.persisted());
+    shared.state_tx.send_replace(Arc::new(initial));
 
-    let (down_tx, down_rx) = mpsc::channel(EMU_QUEUE);
-    center
-        .attach_downlink(EMU_DEVICE_ID, down_tx.clone())
-        .map_err(|e| StartError::Downlink(e.to_string()))?;
-
-    controller.set_ready(true);
-    let mut sampler = Sampler::new(Arc::clone(&config));
-    let table = EmuTable::new(&config);
-    // 启动时只发布状态，不下发：第一个周期才开始控制。
-    let mut initial = sampler.sample(center, Instant::now());
-    initial.control = controller.state().clone();
-    center.ingest(EMU_DEVICE_ID, table.render(&initial));
-    let (tx, rx) = watch::channel(Arc::new(initial));
-
-    let rated_kw = config.units.iter().map(|u| u.p_rated_kw).sum();
     let handle = ControlHandle {
-        state: rx,
+        state: state_rx,
         schedule: ScheduleService {
             store: store.clone(),
             tx: Arc::new(schedule_tx),
             lock: Arc::new(Mutex::new(())),
             rated_kw,
         },
+        store: store.clone(),
+        event_drops,
     };
 
-    let period = Duration::from_millis(config.sample_interval_ms);
-    let mut rt = Runtime {
-        config: Arc::clone(&config),
-        center,
-        table,
-        sampler,
-        controller,
-        rx: down_rx,
-        tx,
-        schedule: schedule_rx,
-        persist: persist_tx,
-        next_cmd: 0,
-    };
     let task = async move {
-        tracing::info!(
-            version = rt.config.version,
-            units = rt.config.units.len(),
-            points = rt.table.len(),
-            "站级控制已启动"
-        );
+        let events = tokio::spawn(event_loop(store.clone(), events_rx, retention));
         let persist = tokio::spawn(persist_loop(store.clone(), persist_rx));
-        let mut tick = interval(period);
-        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        tick.tick().await; // 首个 tick 立即返回
+        shared.emit(Draft::new(
+            EventKind::System,
+            Level::Info,
+            format!("站级控制启动，配置版本 {version}"),
+        ));
+        tracing::info!(version, "站级控制已启动");
+        let mut inst = first;
         loop {
-            tokio::select! {
-                _ = token.cancelled() => break,
-                _ = tick.tick() => {}
+            match inst.run(&shared, &token).await {
+                Exit::Shutdown => {
+                    let stop = inst.config.exit_action == ExitAction::Stop;
+                    inst.stop(&shared, stop).await;
+                    shared.emit(Draft::new(EventKind::System, Level::Info, "站级控制停止"));
+                    break;
+                }
+                Exit::Restart(cfg) => {
+                    // 重启不停机：清零确认后切换配置，PCS 保持运行。
+                    let old = inst.config.clone();
+                    let prev = inst.stop(&shared, false).await;
+                    match Instance::create(*cfg, &shared).await {
+                        Ok((mut next, initial)) => {
+                            let id = prev.state().cmd_last_id;
+                            next.controller.seed_command(
+                                id,
+                                WritePoint::Restart,
+                                CmdStatus::Confirmed,
+                            );
+                            let mut initial = initial;
+                            initial.control = next.controller.state().clone();
+                            next.prev = Some(initial.clone());
+                            shared.state_tx.send_replace(Arc::new(initial));
+                            shared.emit(Draft::new(
+                                EventKind::System,
+                                Level::Info,
+                                format!("EMU 重启完成，配置版本 {}", next.config.version),
+                            ));
+                            inst = next;
+                        }
+                        Err(e) => {
+                            // 新配置已校验过，到这里只可能是存储或下行通道出错：退回原配置。
+                            tracing::error!(error = %e, "EMU 重启失败，恢复原配置");
+                            shared.emit(Draft::new(
+                                EventKind::System,
+                                Level::Alarm,
+                                format!("EMU 重启失败，恢复原配置：{e}"),
+                            ));
+                            match Instance::create((*old).clone(), &shared).await {
+                                Ok((next, initial)) => {
+                                    shared.state_tx.send_replace(Arc::new(initial));
+                                    inst = next;
+                                }
+                                Err(e) => {
+                                    tracing::error!(error = %e, "恢复原配置失败，站级控制停止");
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            rt.cycle(Instant::now());
         }
-        rt.shutdown(period).await;
-        // 退出前同步保存最后一次参数，写库任务随发送端释放而结束。
-        if let Err(e) = store.save_params(&rt.controller.persisted()).await {
-            tracing::error!(error = %e, "退出时保存控制参数失败");
-        }
-        drop(rt);
+        drop(shared);
+        let _ = events.await;
         let _ = persist.await;
-        center.detach_owned_downlink(EMU_DEVICE_ID, &down_tx);
         tracing::info!("站级控制已停止");
     };
     Ok((handle, task))

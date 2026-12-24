@@ -40,6 +40,8 @@ pub struct UnitState {
     pub q: Option<f64>,
     pub soc: Option<f64>,
     pub soh: Option<f64>,
+    /// 并离网状态：Some(true) 离网；未配置或值不可识别时为 None。
+    pub off_grid: Option<bool>,
     pub p_max_dis: Option<f64>,
     pub p_max_chg: Option<f64>,
     /// 本周期分配给该单元的有功设定（kW），不可控/离线时为 0。
@@ -110,6 +112,22 @@ pub struct StationState {
 }
 
 impl StationState {
+    /// 尚未采样时的占位状态（控制层未就绪）。
+    pub fn placeholder() -> Self {
+        Self {
+            config_version: 0,
+            rated_p_kw: 0.0,
+            at: SystemTime::now(),
+            units: Vec::new(),
+            grid: None,
+            totals: Totals::default(),
+            auto_permitted: false,
+            auto_blockers: Vec::new(),
+            links: Vec::new(),
+            control: ControlState::default(),
+        }
+    }
+
     pub fn link(&self, device: &str) -> Option<&LinkStat> {
         self.links.iter().find(|l| l.device == device)
     }
@@ -334,6 +352,8 @@ pub mod cmd_error {
     pub const UNSUPPORTED: u32 = 6;
     /// 当前状态不允许
     pub const STATE: u32 = 7;
+    /// EMU 重启时新配置无效或无法加载
+    pub const CONFIG_INVALID: u32 = 8;
 }
 
 /// 保护原因位（2202）。
@@ -422,6 +442,12 @@ pub struct ControlState {
     pub plan_source: u32,
     /// 需量控制削减的充电功率（kW），1709。
     pub demand_derate: Option<f64>,
+    /// 站并离网状态（2008）：Some(true) 离网，Some(false) 并网，None 未知（没有单元回报）。
+    pub off_grid: Option<bool>,
+    /// 各单元并离网状态不一致（2009）。
+    pub grid_mode_mismatch: bool,
+    /// 由 EMU 自动待机的单元数（2213）。
+    pub standby_units: u32,
 }
 
 impl Default for ControlState {
@@ -482,6 +508,9 @@ impl Default for ControlState {
             plan_p: None,
             plan_source: 0,
             demand_derate: None,
+            off_grid: None,
+            grid_mode_mismatch: false,
+            standby_units: 0,
         }
     }
 }

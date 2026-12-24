@@ -1,0 +1,235 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ApiError, getControlStatus, isAdmin, writeEmu, type ControlStatus } from '../api'
+import { confirmAction, notifySuccess } from '../composables/interaction'
+
+const POLL_MS = 2000
+
+const status = ref<ControlStatus | null>(null)
+const loadError = ref('')
+const actionError = ref('')
+const busy = ref(false)
+const pSet = ref<number | null>(null)
+let timer: ReturnType<typeof setInterval> | undefined
+
+const HEALTH = ['在线', '离线', '故障', '未绑定']
+const RUN = ['停机', '启动中', '运行', '停机中', '故障']
+const SWITCH = ['空闲', '切换中', '成功', '失败']
+const CMD = ['无', '执行中', '已确认', '失败', '部分成功', '结果未知']
+const STRATEGIES = [
+  { value: 0, label: '无' },
+  { value: 1, label: '计划曲线' },
+  { value: 2, label: '削峰填谷' },
+  { value: 3, label: '需量控制' },
+]
+const ERRORS: Record<number, string> = {
+  1: '参数无效', 2: '权限拒绝', 3: '下发失败', 4: '回读确认超时', 5: '执行超时',
+  6: '功能未实现', 7: '执行前状态已变化', 8: '新配置无效',
+}
+const POINT_NAMES: Record<number, string> = {
+  4001: '远程就地切换', 4005: '并网有功给定', 4006: '并网无功给定', 4101: '控制模式', 4102: '自动策略',
+  5001: '启停', 5002: '故障复归', 5003: '急停', 5004: 'EMU 重启', 5005: '并离网切换',
+}
+
+async function refresh() {
+  try {
+    status.value = await getControlStatus()
+    loadError.value = ''
+  } catch (err) {
+    loadError.value = err instanceof ApiError ? err.message : '读取站状态失败'
+  }
+}
+
+/** 写 emu 点位；dangerous 时先确认。回执只表示已接受，结果在“最近命令”中查看。 */
+async function send(point: number, value: number, label: string, dangerous = false): Promise<boolean> {
+  if (busy.value) return false
+  if (dangerous && !await confirmAction(`确认执行「${label}」？`, '执行', label)) return false
+  busy.value = true
+  actionError.value = ''
+  try {
+    await writeEmu(point, value)
+    notifySuccess(`${label}：已接受`)
+    await refresh()
+    return true
+  } catch (err) {
+    actionError.value = err instanceof ApiError ? err.message : `${label}失败`
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+async function sendPSet() {
+  if (pSet.value === null || !Number.isFinite(pSet.value)) {
+    actionError.value = '请输入有功给定'
+    return
+  }
+  await send(4005, pSet.value, `并网有功给定 ${pSet.value} kW`)
+}
+
+const fmt = (v: number | null | undefined, unit = '', digits = 1) =>
+  v === null || v === undefined ? '—' : `${v.toFixed(digits)}${unit ? ` ${unit}` : ''}`
+
+const planSource = computed(() => {
+  const s = status.value?.plan_source ?? 0
+  if (s === 0) return '无'
+  if (s >= 10000) return `计划曲线 #${s - 10000}`
+  if (s === 3000) return '需量控制'
+  if (s >= 2001 && s <= 2004) return `电价时段：${['尖', '峰', '平', '谷'][s - 2001]}`
+  return String(s)
+})
+
+const gridMode = computed(() => {
+  const g = status.value?.off_grid
+  if (g === null || g === undefined) return '未知'
+  return g ? '离网' : '并网'
+})
+
+const alarms = computed(() => {
+  const s = status.value
+  if (!s) return []
+  const out: string[] = []
+  if (!s.ready) out.push('站级控制未就绪')
+  if (s.estop_active) out.push('急停锁存中，需故障复归')
+  else if (s.protect_latched) out.push('保护锁存中，需故障复归')
+  if (s.safe_zero_active) out.push(`安全清零中，${s.safe_zero_remaining_s} 秒后停机`)
+  if (s.grid_mode_mismatch) out.push('各单元并离网状态不一致')
+  return out
+})
+
+const lastCommand = computed(() => {
+  const s = status.value
+  if (!s || s.cmd_last_id === 0) return '—'
+  const name = POINT_NAMES[s.cmd_last_point] ?? `点 ${s.cmd_last_point}`
+  const err = s.cmd_last_error ? `（${ERRORS[s.cmd_last_error] ?? `错误码 ${s.cmd_last_error}`}）` : ''
+  return `#${s.cmd_last_id} ${name}：${CMD[s.cmd_last_status] ?? s.cmd_last_status}${err}`
+})
+
+onMounted(() => {
+  refresh()
+  timer = setInterval(refresh, POLL_MS)
+})
+onBeforeUnmount(() => clearInterval(timer))
+
+defineExpose({ send, sendPSet, refresh })
+</script>
+
+<template>
+  <section class="card">
+    <div class="card-header">
+      <h2>站状态</h2>
+      <span class="dim">每 {{ POLL_MS / 1000 }} 秒刷新</span>
+    </div>
+    <p v-if="loadError" class="error">{{ loadError }}</p>
+    <template v-if="status">
+      <ul v-if="alarms.length" class="alarms" role="alert">
+        <li v-for="a in alarms" :key="a">{{ a }}</li>
+      </ul>
+
+      <div class="grid">
+        <div class="kv"><span>控制权</span><b>{{ status.authority ? '远程' : '就地' }}</b></div>
+        <div class="kv"><span>控制模式</span><b>{{ status.mode ? '自动' : '手动' }}</b></div>
+        <div class="kv"><span>运行状态</span><b>{{ RUN[status.run_state] ?? status.run_state }}</b></div>
+        <div class="kv"><span>并离网</span><b>{{ gridMode }}</b></div>
+        <div class="kv"><span>规划来源</span><b>{{ status.mode ? planSource : '—' }}</b></div>
+        <div class="kv"><span>站有功目标</span><b>{{ fmt(status.target_p, 'kW') }}</b></div>
+        <div class="kv"><span>站实际有功</span><b>{{ fmt(status.station_p, 'kW') }}</b></div>
+        <div class="kv"><span>站实际无功</span><b>{{ fmt(status.station_q, 'kvar') }}</b></div>
+        <div class="kv"><span>SOC</span><b>{{ fmt(status.soc, '%') }}</b></div>
+        <div class="kv"><span>SOC 区间</span><b>{{ status.soc_min }}–{{ status.soc_max }} %</b></div>
+        <div class="kv"><span>自动待机</span><b>{{ status.standby_enable ? `开（${status.standby_units} 台）` : '关' }}</b></div>
+        <div class="kv"><span>并离网切换</span><b>{{ SWITCH[status.grid_switch_state] }}</b></div>
+        <div class="kv wide"><span>最近命令</span><b>{{ lastCommand }}</b></div>
+      </div>
+
+      <p v-if="!status.auto_permitted" class="hint">
+        自动控制被阻碍：{{ status.auto_blockers.join('；') || '未知' }}
+      </p>
+
+      <table>
+        <thead>
+          <tr><th>单元</th><th>状态</th><th>有功</th><th>分配</th><th>无功</th><th>SOC</th><th>运行</th><th>并离网</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="u in status.units" :key="u.id">
+            <td class="mono">{{ u.id }}</td>
+            <td :class="{ bad: u.health !== 0 }" :title="u.reason ?? ''">{{ HEALTH[u.health] ?? u.health }}</td>
+            <td>{{ fmt(u.p) }}</td>
+            <td>{{ fmt(u.p_alloc) }}</td>
+            <td>{{ fmt(u.q) }}</td>
+            <td>{{ fmt(u.soc) }}</td>
+            <td>{{ u.running === null ? '—' : u.running ? '是' : '否' }}</td>
+            <td>{{ u.off_grid === null ? '—' : u.off_grid ? '离网' : '并网' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </template>
+  </section>
+
+  <section v-if="status && isAdmin()" class="card">
+    <h2>操作</h2>
+    <p class="hint">操作与北向、Lua 共用同一套权限规则（例如远程控制权下本地不能写有功给定）。“已接受”只表示进入执行，结果看上方“最近命令”。</p>
+    <fieldset class="ops" :disabled="busy">
+      <div class="row">
+        <span class="label">运行</span>
+        <button class="btn btn-primary" type="button" @click="send(5001, 1, '启动')">启动</button>
+        <button class="btn btn-danger" type="button" @click="send(5001, 0, '停机', true)">停机</button>
+        <button class="btn" type="button" @click="send(5002, 1, '故障复归')">故障复归</button>
+        <button class="btn btn-danger" type="button" @click="send(5003, 1, '急停', true)">急停</button>
+      </div>
+      <div class="row">
+        <span class="label">控制</span>
+        <button class="btn" :class="{ active: status.authority === 0 }" type="button" @click="send(4001, 0, '切到就地')">就地</button>
+        <button class="btn" :class="{ active: status.authority === 1 }" type="button" @click="send(4001, 1, '切到远程', true)">远程</button>
+        <button class="btn" :class="{ active: status.mode === 0 }" type="button" @click="send(4101, 0, '切到手动')">手动</button>
+        <button class="btn" :class="{ active: status.mode === 1 }" type="button" @click="send(4101, 1, '切到自动')">自动</button>
+        <select :value="status.auto_strategy" aria-label="自动策略" @change="send(4102, Number(($event.target as HTMLSelectElement).value), '设置自动策略')">
+          <option v-for="s in STRATEGIES" :key="s.value" :value="s.value">{{ s.label }}</option>
+        </select>
+      </div>
+      <form class="row" @submit.prevent="sendPSet">
+        <span class="label">有功给定</span>
+        <input v-model.number="pSet" type="number" step="any" :placeholder="`当前 ${status.p_set} kW`" :disabled="status.mode === 1" />
+        <span class="dim">kW，放电为正，范围 ±{{ status.rated_p_kw }}</span>
+        <button class="btn btn-primary" type="submit" :disabled="status.mode === 1">下发</button>
+      </form>
+      <div class="row">
+        <span class="label">功能</span>
+        <button class="btn" :class="{ active: status.antireflux_enable }" type="button" @click="send(5101, status.antireflux_enable ? 0 : 1, status.antireflux_enable ? '退出防逆流' : '投入防逆流')">防逆流</button>
+        <button class="btn" :class="{ active: status.pfr_enable }" type="button" @click="send(5102, status.pfr_enable ? 0 : 1, status.pfr_enable ? '退出一次调频' : '投入一次调频')">一次调频</button>
+        <button class="btn" :class="{ active: status.agc_enable }" type="button" @click="send(5103, status.agc_enable ? 0 : 1, status.agc_enable ? '退出 AGC' : '投入 AGC')">AGC</button>
+        <button class="btn" :class="{ active: status.avc_enable }" type="button" @click="send(5104, status.avc_enable ? 0 : 1, status.avc_enable ? '退出 AVC' : '投入 AVC')">AVC</button>
+        <button class="btn" :class="{ active: status.standby_enable }" type="button" @click="send(4020, status.standby_enable ? 0 : 1, status.standby_enable ? '关闭自动待机' : '开启自动待机')">自动待机</button>
+      </div>
+      <div class="row">
+        <span class="label">系统</span>
+        <button class="btn" type="button" @click="send(5005, 0, '切换到并网', true)">并网</button>
+        <button class="btn" type="button" @click="send(5005, 1, '切换到离网', true)">离网</button>
+        <button class="btn btn-danger" type="button" @click="send(5004, 1, 'EMU 重启（重新加载控制配置）', true)">EMU 重启</button>
+      </div>
+    </fieldset>
+    <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+  </section>
+</template>
+
+<style scoped>
+.card { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; background: var(--bg-alt); margin-bottom: 16px; }
+.card-header { display: flex; align-items: center; justify-content: space-between; }
+h2 { font-size: 15px; margin: 0 0 10px; color: var(--accent); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 16px; margin: 10px 0; }
+.kv { display: flex; flex-direction: column; }
+.kv span { font-size: 12px; color: var(--text-dim); }
+.kv.wide { grid-column: 1 / -1; }
+.alarms { margin: 6px 0; padding: 8px 12px 8px 28px; border: 1px solid var(--warn); border-radius: 6px; color: var(--warn); background: rgba(255, 77, 109, 0.08); }
+table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+td.bad { color: var(--warn); }
+.ops { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.label { width: 64px; color: var(--text-dim); font-size: 12px; }
+input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+input { width: 120px; }
+.mono { font-family: ui-monospace, monospace; }
+.dim, .hint { color: var(--text-dim); font-size: 12px; }
+.error { color: var(--warn); font-size: 13px; }
+</style>
