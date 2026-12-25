@@ -17,110 +17,134 @@ import {
   setToken,
 } from './api'
 import InteractionHost from './components/InteractionHost.vue'
+import NavIcon from './components/NavIcon.vue'
 import PageLoading from './components/PageLoading.vue'
 import PageError from './components/PageError.vue'
 import { hasPendingWork, mayLeave } from './composables/interaction'
 import { projectInfo, refreshProjectInfo } from './composables/project'
-const pages = [
+type Page = {
+  id: string
+  label: string
+  desc: string
+  icon: string
+  load: () => Promise<{ default: Component }>
+}
+type Group = { label: string; icon: string; children: string[] }
+const pages: Page[] = [
   {
     id: 'overview',
     label: '运行总览',
-    icon: '◈',
-    group: '工作空间',
-    desc: '掌握站点状态，让每一次决策都有依据。',
+    icon: 'overview',
+    desc: '站点功率、荷电状态、控制单元与最近事件一览。',
     load: () => import('./components/Overview.vue'),
   },
   {
     id: 'monitor',
     label: '点位监控',
-    icon: '⌁',
-    group: '工作空间',
+    icon: 'monitor',
     desc: '实时采集数据、设备连接与点位操作。',
     load: () => import('./components/Monitor.vue'),
   },
   {
-    id: 'control',
-    label: '站级控制',
-    icon: '◎',
-    group: '工作空间',
-    desc: '运行调度、电价时段与功率计划。',
-    load: () => import('./components/ControlPanel.vue'),
+    id: 'events',
+    label: '事件记录',
+    icon: 'log',
+    desc: '运行事件、控制命令与保护动作的记录。',
+    load: () => import('./components/EventLog.vue'),
   },
   {
-    id: 'events',
-    label: '事件中心',
-    icon: '≡',
-    group: '工作空间',
-    desc: '追踪运行事件、控制命令与保护告警。',
-    load: () => import('./components/EventLog.vue'),
+    id: 'alarms',
+    label: '告警历史',
+    icon: 'alarms',
+    desc: '查询设备告警、恢复状态与发生记录。',
+    load: () => import('./components/AlarmHistory.vue'),
+  },
+  {
+    id: 'control',
+    label: '状态与操作',
+    icon: 'status',
+    desc: '站级运行状态、控制模式与启停操作。',
+    load: () => import('./components/ControlStatus.vue'),
+  },
+  {
+    id: 'tariff',
+    label: '电价时段',
+    icon: 'tariff',
+    desc: '尖峰平谷时段划分，供削峰填谷策略使用。',
+    load: () => import('./components/TariffEditor.vue'),
+  },
+  {
+    id: 'curves',
+    label: '计划曲线',
+    icon: 'curves',
+    desc: '按日期执行的有功功率计划。',
+    load: () => import('./components/CurveEditor.vue'),
+  },
+  {
+    id: 'commands',
+    label: '批量下发',
+    icon: 'commands',
+    desc: '按 ID 或 Key 下发设备命令，逐项查看接受回执。',
+    load: () => import('./components/BatchCommands.vue'),
   },
   {
     id: 'fields',
     label: '字段映射',
-    icon: '⇄',
-    group: '配置管理',
+    icon: 'fields',
     desc: '连接策略逻辑字段与设备实际点位。',
     load: () => import('./components/FieldBinding.vue'),
   },
   {
     id: 'scripts',
     label: '脚本管理',
-    icon: '⌘',
-    group: '配置管理',
+    icon: 'scripts',
     desc: '管理采集与控制脚本，安全保存每一次变更。',
     load: () => import('./components/ScriptEditor.vue'),
   },
   {
     id: 'system',
-    label: '系统管理',
-    icon: '⚙',
-    group: '配置管理',
+    label: '设备与服务',
+    icon: 'system',
     desc: '设备配置、服务维护与配置备份。',
     load: () => import('./components/SystemPanel.vue'),
-  },
-]
-pages.push(
-  {
-    id: 'alarms',
-    label: '告警历史',
-    icon: '⚑',
-    group: '工作空间',
-    desc: '查询设备告警、恢复状态与发生记录。',
-    load: () => import('./components/AlarmHistory.vue'),
-  },
-  {
-    id: 'commands',
-    label: '批量下发',
-    icon: '↗',
-    group: '工作空间',
-    desc: '按 ID 或 Key 下发设备命令，逐项查看接受回执。',
-    load: () => import('./components/BatchCommands.vue'),
-  },
-  {
-    id: 'users',
-    label: '用户管理',
-    icon: '♙',
-    group: '配置管理',
-    desc: '账号、角色与访问权限管理。',
-    load: () => import('./components/UserManagement.vue'),
   },
   {
     id: 'project',
     label: '项目信息',
-    icon: '▣',
-    group: '配置管理',
+    icon: 'project',
     desc: '项目资料、额定参数与控制台品牌。',
     load: () => import('./components/ProjectSettings.vue'),
   },
   {
     id: 'network',
     label: '网络管理',
-    icon: '⌁',
-    group: '配置管理',
+    icon: 'network',
     desc: '有线网口配置、Wi-Fi 扫描与连接。',
     load: () => import('./components/NetworkSettings.vue'),
   },
-)
+  {
+    id: 'users',
+    label: '用户管理',
+    icon: 'users',
+    desc: '账号、角色与访问权限管理。',
+    load: () => import('./components/UserManagement.vue'),
+  },
+]
+const byId = Object.fromEntries(pages.map((p) => [p.id, p]))
+/** 侧栏结构：单页直达，相近功能归入二级菜单。 */
+const nav: (string | Group)[] = [
+  'overview',
+  { label: '运行监视', icon: 'monitor', children: ['monitor', 'events', 'alarms'] },
+  {
+    label: '站级控制',
+    icon: 'control',
+    children: ['control', 'tariff', 'curves', 'commands'],
+  },
+  { label: '配置管理', icon: 'data', children: ['fields', 'scripts', 'system'] },
+  { label: '系统设置', icon: 'settings', children: ['project', 'network', 'users'] },
+]
+const groupOf = (id: string) =>
+  nav.find((n): n is Group => typeof n !== 'string' && n.children.includes(id))
 const adminPages = new Set(['users', 'commands', 'system', 'scripts'])
 const allowed = (id: string) => !adminPages.has(id) || isAdmin()
 const visiblePages = computed(() => pages.filter((p) => allowed(p.id)))
@@ -145,18 +169,64 @@ const components = Object.fromEntries(
     }),
   ]),
 )
-const tab = ref(
-  pages.some((p) => p.id === location.hash.slice(1))
-    ? location.hash.slice(1)
-    : 'overview',
+/** 旧书签兼容：原“事件中心”等入口已并入新菜单。 */
+const ALIASES: Record<string, string> = {}
+function fromHash() {
+  const id = location.hash.slice(1)
+  const resolved = ALIASES[id] ?? id
+  return byId[resolved] ? resolved : 'overview'
+}
+const tab = ref(fromHash())
+const active = computed(() => byId[tab.value]!)
+const activeGroup = computed(() => groupOf(tab.value))
+/** 可见的侧栏条目：按权限过滤子页，没有可见子页的分组整体隐藏。 */
+const visibleNav = computed(() =>
+  nav.flatMap((n): (string | Group)[] => {
+    if (typeof n === 'string') return allowed(n) ? [n] : []
+    const children = n.children.filter(allowed)
+    return children.length ? [{ ...n, children }] : []
+  }),
 )
-const active = computed(() => pages.find((p) => p.id === tab.value)!)
+const STORE_KEY = 'collector.nav.expanded'
+function loadExpanded(): Set<string> {
+  try {
+    const raw = localStorage.getItem(STORE_KEY)
+    if (raw) return new Set(JSON.parse(raw) as string[])
+  } catch {
+    /* 浏览器存储不可用时使用默认展开状态 */
+  }
+  return new Set(nav.flatMap((n) => (typeof n === 'string' ? [] : [n.label])))
+}
+const expanded = ref(loadExpanded())
+function toggleGroup(label: string) {
+  const next = new Set(expanded.value)
+  if (next.has(label)) next.delete(label)
+  else next.add(label)
+  expanded.value = next
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify([...next]))
+  } catch {
+    /* 忽略 */
+  }
+}
+const isOpen = (g: Group) =>
+  expanded.value.has(g.label) || activeGroup.value?.label === g.label
 const menuOpen = ref(false)
 const collapsed = ref(false)
 const search = ref('')
-const results = computed(() =>
-  visiblePages.value.filter((p) => p.label.includes(search.value.trim())),
-)
+const results = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return visiblePages.value.filter(
+    (p) =>
+      p.label.toLowerCase().includes(q) ||
+      p.desc.toLowerCase().includes(q) ||
+      (groupOf(p.id)?.label.includes(q) ?? false),
+  )
+})
+function onSearchEnter() {
+  const first = results.value[0]
+  if (first) switchTab(first.id)
+}
 const username = ref(''),
   password = ref(''),
   loginError = ref(''),
@@ -196,14 +266,24 @@ async function switchTab(next: string) {
   search.value = ''
   menuOpen.value = false
 }
+function onHashChange() {
+  const next = fromHash()
+  if (next !== tab.value) switchTab(next)
+}
 function beforeUnload(event: BeforeUnloadEvent) {
   if (hasPendingWork()) {
     event.preventDefault()
     event.returnValue = ''
   }
 }
-onMounted(() => window.addEventListener('beforeunload', beforeUnload))
-onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
+onMounted(() => {
+  window.addEventListener('beforeunload', beforeUnload)
+  window.addEventListener('hashchange', onHashChange)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', beforeUnload)
+  window.removeEventListener('hashchange', onHashChange)
+})
 </script>
 
 <template>
@@ -297,64 +377,114 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           >{{ brandTitle }}<small>{{ brandSubtitle }}</small></span
         ></a
       >
-      <div class="workspace-label">
-        <span class="workspace-avatar">C</span
-        ><span>站点工作空间<small>Operations workspace</small></span>
-      </div>
       <nav aria-label="主导航">
-        <template v-for="group in ['工作空间', '配置管理']" :key="group"
-          ><div class="nav-group">{{ group }}</div>
+        <template v-for="item in visibleNav" :key="typeof item === 'string' ? item : item.label">
           <button
-            v-for="page in visiblePages.filter((p) => p.group === group)"
-            :key="page.id"
+            v-if="typeof item === 'string'"
             class="nav-item"
-            :class="{ selected: tab === page.id }"
-            :aria-current="tab === page.id ? 'page' : undefined"
-            :title="page.label"
-            @click="switchTab(page.id)"
+            :class="{ selected: tab === item }"
+            :aria-current="tab === item ? 'page' : undefined"
+            :title="byId[item].label"
+            @click="switchTab(item)"
           >
-            <span class="nav-icon" aria-hidden="true">{{ page.icon }}</span
-            ><span class="nav-label">{{ page.label }}</span>
-          </button></template
-        >
+            <NavIcon class="nav-icon" :name="byId[item].icon" /><span
+              class="nav-label"
+              >{{ byId[item].label }}</span
+            >
+          </button>
+          <div
+            v-else
+            class="nav-section"
+            :class="{
+              open: isOpen(item),
+              current: activeGroup?.label === item.label,
+            }"
+          >
+            <button
+              class="nav-item nav-parent"
+              :aria-expanded="isOpen(item)"
+              :title="item.label"
+              @click="collapsed ? switchTab(item.children[0]) : toggleGroup(item.label)"
+            >
+              <NavIcon class="nav-icon" :name="item.icon" /><span
+                class="nav-label"
+                >{{ item.label }}</span
+              ><NavIcon class="nav-caret" name="chevron" :size="14" />
+            </button>
+            <div v-show="isOpen(item)" class="nav-children">
+              <button
+                v-for="id in item.children"
+                :key="id"
+                class="nav-child"
+                :class="{ selected: tab === id }"
+                :aria-current="tab === id ? 'page' : undefined"
+                @click="switchTab(id)"
+              >
+                {{ byId[id].label }}
+              </button>
+            </div>
+            <div class="nav-flyout" role="menu" :aria-label="item.label">
+              <div class="nav-flyout-title">{{ item.label }}</div>
+              <button
+                v-for="id in item.children"
+                :key="id"
+                role="menuitem"
+                :class="{ selected: tab === id }"
+                @click="switchTab(id)"
+              >
+                {{ byId[id].label }}
+              </button>
+            </div>
+          </div>
+        </template>
       </nav>
       <div class="sidebar-bottom">
-        <div class="environment">
-          <span class="environment-icon">◇</span
-          ><span>边缘控制平台<small>Collector Console</small></span>
+        <div class="user-chip">
+          <span class="user-avatar">{{ (currentRole ?? 'U').slice(0, 1).toUpperCase() }}</span
+          ><span class="user-meta">{{ roleName }}<small>已登录</small></span>
+          <button class="icon-button" title="退出登录" aria-label="退出登录" @click="doLogout">
+            <NavIcon name="logout" :size="16" />
+          </button>
         </div>
         <button
           class="collapse-button"
           :aria-expanded="!collapsed"
-          aria-label="折叠或展开侧栏"
+          :aria-label="collapsed ? '展开导航' : '收起导航'"
+          :title="collapsed ? '展开导航' : '收起导航'"
           @click="collapsed = !collapsed"
         >
-          {{ collapsed ? '»' : '«' }} <span>收起导航</span>
+          <NavIcon :name="collapsed ? 'expand' : 'collapse'" :size="16" />
+          <span>收起导航</span>
         </button>
       </div>
     </aside>
     <div class="workspace-main">
       <header class="app-header">
         <button
-          class="btn mobile-menu"
+          class="icon-button mobile-menu"
           aria-label="打开导航"
           aria-controls="navigation"
           :aria-expanded="menuOpen"
           @click="menuOpen = !menuOpen"
         >
-          ☰
+          <NavIcon name="menu" :size="20" />
         </button>
-        <div class="breadcrumb">
-          工作空间 <span>/</span> <strong>{{ active.label }}</strong>
-        </div>
+        <nav class="breadcrumb" aria-label="当前位置">
+          <template v-if="activeGroup"
+            ><span class="crumb">{{ activeGroup.label }}</span
+            ><NavIcon class="crumb-sep" name="chevron" :size="12"
+          /></template>
+          <strong>{{ active.label }}</strong>
+        </nav>
         <div class="header-tools">
           <div class="menu-search">
-            <span aria-hidden="true">⌕</span
-            ><input
+            <NavIcon name="search" :size="16" />
+            <input
               v-model="search"
               aria-label="搜索功能菜单"
-              placeholder="搜索功能菜单…"
+              placeholder="搜索功能…"
               @keydown.escape="search = ''"
+              @keydown.enter="onSearchEnter"
             />
             <div v-if="search.trim()" class="search-results">
               <button
@@ -362,23 +492,23 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
                 :key="page.id"
                 @click="switchTab(page.id)"
               >
-                {{ page.icon }}　{{ page.label }}
+                <NavIcon :name="page.icon" :size="16" /><span
+                  >{{ page.label
+                  }}<small v-if="groupOf(page.id)">{{
+                    groupOf(page.id)!.label
+                  }}</small></span
+                >
               </button>
               <p v-if="!results.length">没有匹配的功能</p>
             </div>
           </div>
-          <span class="role-badge">{{ roleName }}</span
-          ><button class="btn logout" @click="doLogout">退出登录</button>
+          <span class="role-badge">{{ roleName }}</span>
         </div>
       </header>
       <main id="main-content" class="main-content">
         <div v-if="tab !== 'monitor'" class="page-heading">
-          <div>
-            <div class="eyebrow">COLLECTOR / {{ tab.toUpperCase() }}</div>
-            <h1>{{ active.label }}</h1>
-            <p>{{ active.desc }}</p>
-          </div>
-          <span class="page-tag">工作控制台</span>
+          <h1>{{ active.label }}</h1>
+          <p>{{ active.desc }}</p>
         </div>
         <p v-if="!allowed(tab)" class="error-banner" role="alert">
           此功能需要管理员权限，请选择其他功能或使用管理员账号登录。
@@ -389,10 +519,6 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           v-on="tab === 'overview' ? { navigate: switchTab } : {}"
         />
       </main>
-      <footer class="app-footer">
-        <span>COLLECTOR <span class="muted">/ 工业数据与能源控制</span></span
-        ><span>边缘连接 · 高效协同</span>
-      </footer>
     </div>
   </div>
 </template>
