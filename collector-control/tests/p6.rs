@@ -447,6 +447,7 @@ async fn emu_restart_reloads_config_without_stopping_and_rejects_invalid_config(
     // 2. 新配置有效：重启，版本更新，句柄与准入策略继续可用
     let mut cfg = config(1);
     cfg.version = 2;
+    cfg.units[0].id = "renamed".into();
     *next.lock().unwrap() = Some(cfg);
     commands
         .submit_one(center, Origin::Api, "emu".into(), w(4105, 20.0))
@@ -460,6 +461,17 @@ async fn emu_restart_reloads_config_without_stopping_and_rejects_invalid_config(
         h.state().config_version == 2 && h.state().control.ready
     })
     .await;
+    wait("重启目录更新", || {
+        h.monitor_points()
+            .iter()
+            .any(|p| p.meta.key.as_ref() == "unit.renamed.p")
+    })
+    .await;
+    assert!(
+        !h.monitor_points()
+            .iter()
+            .any(|p| p.meta.key.as_ref() == "unit.u1.p")
+    );
     let c = h.state().control.clone();
     assert_eq!(
         (c.cmd_last_point, c.cmd_last_status),

@@ -73,6 +73,13 @@ pub async fn point_catalog(
         .param::<String>("dev")
         .ok_or_else(|| crate::services::ServiceError::invalid_parameter("缺少设备 ID"))?;
     let management = crate::middleware::inject::management(depot)?;
+    if dev == collector_control::EMU_DEVICE_ID
+        && let Some(control) = &management.control
+    {
+        return Ok(ObjResponse::ok(crate::point_catalog::emu(
+            &control.monitor_points(),
+        )));
+    }
     let definitions = management.point_catalog.get(&dev).cloned();
     if definitions.is_none() && !data_center().dev_ids().contains(&dev) {
         return Err(crate::services::ServiceError::not_found("设备不存在").into());

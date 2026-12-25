@@ -39,6 +39,23 @@ pub enum UnitField {
     QAlloc = 16,
 }
 
+impl UnitField {
+    fn monitor_kind(self) -> MonitorKind {
+        match self {
+            Self::Health | Self::SignConfirmed | Self::Running | Self::GridMode => MonitorKind::Yx,
+            Self::P
+            | Self::Q
+            | Self::Soc
+            | Self::PMaxDis
+            | Self::PMaxChg
+            | Self::LinkMeanMs
+            | Self::Soh
+            | Self::PAlloc
+            | Self::QAlloc => MonitorKind::Yc,
+        }
+    }
+}
+
 pub const UNIT_BLOCK_BASE: PointId = 3000;
 pub const UNIT_BLOCK_SIZE: PointId = 100;
 
@@ -46,10 +63,25 @@ pub fn unit_point_id(index: usize, field: UnitField) -> PointId {
     UNIT_BLOCK_BASE + UNIT_BLOCK_SIZE * (index as PointId + 1) + field as PointId
 }
 
+/// 监控目录的显式分类；读回值不是命令入口。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonitorKind {
+    Yc,
+    Yx,
+}
+
+#[derive(Debug, Clone)]
+pub struct MonitorPoint {
+    pub id: PointId,
+    pub meta: Arc<PointMeta>,
+    pub kind: MonitorKind,
+}
+
 type Getter = Box<dyn Fn(&StationState) -> Option<Val> + Send + Sync>;
 
 struct Slot {
     id: PointId,
+    kind: MonitorKind,
     meta: Arc<PointMeta>,
     /// 不可用时发布的占位值，决定该点的类型。
     zero: Val,
@@ -77,6 +109,7 @@ impl EmuTable {
 
         t.add(
             1013,
+            MonitorKind::Yc,
             "station.p",
             "PCS实时有功功率",
             Some("kW"),
@@ -85,20 +118,34 @@ impl EmuTable {
         );
         t.add(
             1014,
+            MonitorKind::Yc,
             "station.q",
             "PCS实时无功功率",
             Some("kvar"),
             &zero_f,
             |s| f(s.totals.q),
         );
-        t.add(1301, "station.soc", "SOC", Some("%"), &zero_f, |s| {
-            f(s.totals.soc)
-        });
-        t.add(1302, "station.soh", "SOH", Some("%"), &zero_f, |s| {
-            f(s.totals.soh)
-        });
+        t.add(
+            1301,
+            MonitorKind::Yc,
+            "station.soc",
+            "SOC",
+            Some("%"),
+            &zero_f,
+            |s| f(s.totals.soc),
+        );
+        t.add(
+            1302,
+            MonitorKind::Yc,
+            "station.soh",
+            "SOH",
+            Some("%"),
+            &zero_f,
+            |s| f(s.totals.soh),
+        );
         t.add(
             1202,
+            MonitorKind::Yc,
             "station.p_max_dis",
             "PCS最大可放有功功率",
             Some("kW"),
@@ -107,6 +154,7 @@ impl EmuTable {
         );
         t.add(
             1201,
+            MonitorKind::Yc,
             "station.p_max_chg",
             "PCS最大可充有功功率",
             Some("kW"),
@@ -118,6 +166,7 @@ impl EmuTable {
             let device = grid.device.clone();
             t.add(
                 1601,
+                MonitorKind::Yc,
                 "grid.p",
                 "并网点有功功率",
                 Some("kW"),
@@ -126,6 +175,7 @@ impl EmuTable {
             );
             t.add(
                 1602,
+                MonitorKind::Yc,
                 "grid.q",
                 "并网点无功功率",
                 Some("kvar"),
@@ -134,6 +184,7 @@ impl EmuTable {
             );
             t.add(
                 1603,
+                MonitorKind::Yc,
                 "grid.freq",
                 "并网点频率",
                 Some("Hz"),
@@ -142,6 +193,7 @@ impl EmuTable {
             );
             t.add(
                 1604,
+                MonitorKind::Yc,
                 "grid.voltage",
                 "并网点电压",
                 Some("V"),
@@ -151,6 +203,7 @@ impl EmuTable {
             let d = device.clone();
             t.add(
                 1605,
+                MonitorKind::Yc,
                 "grid.link_mean_ms",
                 "并网点采集周期均值",
                 Some("ms"),
@@ -159,6 +212,7 @@ impl EmuTable {
             );
             t.add(
                 1606,
+                MonitorKind::Yc,
                 "grid.link_max_ms",
                 "并网点采集周期最大值",
                 Some("ms"),
@@ -171,6 +225,7 @@ impl EmuTable {
             );
             t.add(
                 2107,
+                MonitorKind::Yx,
                 "grid.fresh",
                 "并网点数据有效",
                 None,
@@ -179,11 +234,18 @@ impl EmuTable {
             );
         }
 
-        t.add(2101, "units.total", "单元总数", None, &zero_u, |s| {
-            Some(Val::U32(s.totals.units))
-        });
+        t.add(
+            2101,
+            MonitorKind::Yc,
+            "units.total",
+            "单元总数",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.totals.units)),
+        );
         t.add(
             2102,
+            MonitorKind::Yc,
             "units.online",
             "在线单元数",
             None,
@@ -192,6 +254,7 @@ impl EmuTable {
         );
         t.add(
             2103,
+            MonitorKind::Yc,
             "units.faulted",
             "故障单元数",
             None,
@@ -200,6 +263,7 @@ impl EmuTable {
         );
         t.add(
             2104,
+            MonitorKind::Yc,
             "units.offline",
             "离线单元数",
             None,
@@ -208,6 +272,7 @@ impl EmuTable {
         );
         t.add(
             2105,
+            MonitorKind::Yc,
             "units.unbound",
             "未绑定单元数",
             None,
@@ -216,6 +281,7 @@ impl EmuTable {
         );
         t.add(
             2106,
+            MonitorKind::Yx,
             "auto.permitted",
             "允许自动控制",
             None,
@@ -224,6 +290,7 @@ impl EmuTable {
         );
         t.add(
             2108,
+            MonitorKind::Yx,
             "config.version",
             "控制配置版本",
             None,
@@ -232,6 +299,7 @@ impl EmuTable {
         );
         t.add(
             2109,
+            MonitorKind::Yc,
             "auto.blockers",
             "自动控制阻碍项数",
             None,
@@ -239,9 +307,15 @@ impl EmuTable {
             |s| Some(Val::U32(s.auto_blockers.len() as u32)),
         );
 
-        t.add(2110, "heartbeat", "心跳", None, &zero_u, |s| {
-            Some(Val::U32(s.control.heartbeat))
-        });
+        t.add(
+            2110,
+            MonitorKind::Yc,
+            "heartbeat",
+            "心跳",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.control.heartbeat)),
+        );
         t.add_control();
 
         for (i, unit) in config.units.iter().enumerate() {
@@ -256,6 +330,7 @@ impl EmuTable {
                                  g: fn(&UnitState) -> Option<Val>| {
                 t.add(
                     unit_point_id(i, field),
+                    field.monitor_kind(),
                     &key(k),
                     &n,
                     unit_of,
@@ -361,6 +436,7 @@ impl EmuTable {
             );
             t.add(
                 unit_point_id(i, UnitField::LinkMeanMs),
+                UnitField::LinkMeanMs.monitor_kind(),
                 &key("link_mean_ms"),
                 &name("采集周期均值"),
                 Some("ms"),
@@ -383,6 +459,7 @@ impl EmuTable {
         // 1701–1704 目标与未分配余量
         self.add(
             1701,
+            MonitorKind::Yc,
             "target.p",
             "站有功目标",
             Some("kW"),
@@ -391,6 +468,7 @@ impl EmuTable {
         );
         self.add(
             1702,
+            MonitorKind::Yc,
             "target.q",
             "站无功目标",
             Some("kvar"),
@@ -399,6 +477,7 @@ impl EmuTable {
         );
         self.add(
             1703,
+            MonitorKind::Yc,
             "target.p_unallocated",
             "有功未分配余量",
             Some("kW"),
@@ -407,6 +486,7 @@ impl EmuTable {
         );
         self.add(
             1704,
+            MonitorKind::Yc,
             "target.q_unallocated",
             "无功未分配余量",
             Some("kvar"),
@@ -416,6 +496,7 @@ impl EmuTable {
 
         self.add(
             1705,
+            MonitorKind::Yc,
             "antireflux.margin",
             "防逆流裕度",
             Some("kW"),
@@ -424,6 +505,7 @@ impl EmuTable {
         );
         self.add(
             1706,
+            MonitorKind::Yc,
             "antireflux.derate",
             "防逆流降额",
             Some("kW"),
@@ -432,6 +514,7 @@ impl EmuTable {
         );
         self.add(
             1707,
+            MonitorKind::Yc,
             "pfr.delta",
             "一次调频附加有功",
             Some("kW"),
@@ -441,6 +524,7 @@ impl EmuTable {
 
         self.add(
             1708,
+            MonitorKind::Yc,
             "plan.p",
             "规划基准有功",
             Some("kW"),
@@ -449,17 +533,25 @@ impl EmuTable {
         );
         self.add(
             1709,
+            MonitorKind::Yc,
             "demand.derate",
             "需量控制削减",
             Some("kW"),
             &zero_f,
             |s| f(s.control.demand_derate),
         );
-        self.add(2212, "plan.source", "规划来源", None, &zero_u, |s| {
-            Some(Val::U32(s.control.plan_source))
-        });
+        self.add(
+            2212,
+            MonitorKind::Yx,
+            "plan.source",
+            "规划来源",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.control.plan_source)),
+        );
         self.add(
             2213,
+            MonitorKind::Yc,
             "standby.units",
             "自动待机单元数",
             None,
@@ -468,6 +560,7 @@ impl EmuTable {
         );
         self.add(
             2008,
+            MonitorKind::Yx,
             "status.grid_mode",
             "PCS并网状态",
             None,
@@ -476,6 +569,7 @@ impl EmuTable {
         );
         self.add(
             2009,
+            MonitorKind::Yx,
             "status.grid_mode_mismatch",
             "并离网状态不一致",
             None,
@@ -490,20 +584,34 @@ impl EmuTable {
         // 2201–2211 控制状态
         self.add(
             2201,
+            MonitorKind::Yx,
             "protect.latched",
             "保护锁存",
             None,
             &zero_b,
             move |s| fl(s.control.protect_latched),
         );
-        self.add(2202, "protect.code", "保护原因", None, &zero_u, |s| {
-            Some(Val::U32(s.control.protect_code))
-        });
-        self.add(2203, "estop.active", "急停中", None, &zero_b, move |s| {
-            fl(s.control.estop_active)
-        });
+        self.add(
+            2202,
+            MonitorKind::Yx,
+            "protect.code",
+            "保护原因",
+            None,
+            &zero_u,
+            |s| Some(Val::U32(s.control.protect_code)),
+        );
+        self.add(
+            2203,
+            MonitorKind::Yx,
+            "estop.active",
+            "急停中",
+            None,
+            &zero_b,
+            move |s| fl(s.control.estop_active),
+        );
         self.add(
             2204,
+            MonitorKind::Yx,
             "run.state",
             "站运行状态",
             None,
@@ -512,6 +620,7 @@ impl EmuTable {
         );
         self.add(
             2205,
+            MonitorKind::Yx,
             "grid_switch.state",
             "并离网切换状态",
             None,
@@ -520,6 +629,7 @@ impl EmuTable {
         );
         self.add(
             2206,
+            MonitorKind::Yx,
             "antireflux.active",
             "防逆流起作用",
             None,
@@ -528,6 +638,7 @@ impl EmuTable {
         );
         self.add(
             2207,
+            MonitorKind::Yx,
             "pfr.active",
             "一次调频起作用",
             None,
@@ -536,6 +647,7 @@ impl EmuTable {
         );
         self.add(
             2208,
+            MonitorKind::Yx,
             "agc.active",
             "AGC起作用",
             None,
@@ -544,6 +656,7 @@ impl EmuTable {
         );
         self.add(
             2209,
+            MonitorKind::Yx,
             "avc.active",
             "AVC起作用",
             None,
@@ -552,6 +665,7 @@ impl EmuTable {
         );
         self.add(
             2210,
+            MonitorKind::Yx,
             "safe_zero.active",
             "安全清零态",
             None,
@@ -560,6 +674,7 @@ impl EmuTable {
         );
         self.add(
             2211,
+            MonitorKind::Yc,
             "safe_zero.remaining_s",
             "停机倒计时",
             Some("s"),
@@ -570,6 +685,7 @@ impl EmuTable {
         // 2301–2305 命令结果
         self.add(
             2301,
+            MonitorKind::Yx,
             "cmd.last_id",
             "最近命令编号",
             None,
@@ -578,6 +694,7 @@ impl EmuTable {
         );
         self.add(
             2302,
+            MonitorKind::Yx,
             "cmd.last_point",
             "最近命令点号",
             None,
@@ -586,6 +703,7 @@ impl EmuTable {
         );
         self.add(
             2303,
+            MonitorKind::Yx,
             "cmd.last_status",
             "最近命令状态",
             None,
@@ -594,6 +712,7 @@ impl EmuTable {
         );
         self.add(
             2304,
+            MonitorKind::Yx,
             "cmd.last_error",
             "最近命令错误码",
             None,
@@ -602,6 +721,7 @@ impl EmuTable {
         );
         self.add(
             2305,
+            MonitorKind::Yc,
             "cmd.dropped",
             "下发丢弃次数",
             None,
@@ -611,44 +731,91 @@ impl EmuTable {
 
         // 6001–6106 遥调读回（写点号 + 2000）
         type G = fn(&ControlState) -> f64;
-        let readbacks: [(PointId, &str, &str, Option<&str>, G); 24] = [
-            (6001, "authority", "远程就地切换", None, |c| {
-                c.authority.code() as f64
-            }),
-            (6002, "run_mode", "PCS运行模式选择", None, |c| {
-                c.run_mode.code() as f64
-            }),
-            (6003, "q_mode", "并网无功调节方式", None, |c| {
-                c.q_mode.code() as f64
-            }),
+        /// (点号, 分类, key, 名称, 单位, 取值)
+        type Readback = (
+            PointId,
+            MonitorKind,
+            &'static str,
+            &'static str,
+            Option<&'static str>,
+            G,
+        );
+        let readbacks: [Readback; 24] = [
+            (
+                6001,
+                MonitorKind::Yx,
+                "authority",
+                "远程就地切换",
+                None,
+                |c| c.authority.code() as f64,
+            ),
+            (
+                6002,
+                MonitorKind::Yx,
+                "run_mode",
+                "PCS运行模式选择",
+                None,
+                |c| c.run_mode.code() as f64,
+            ),
+            (
+                6003,
+                MonitorKind::Yx,
+                "q_mode",
+                "并网无功调节方式",
+                None,
+                |c| c.q_mode.code() as f64,
+            ),
             (
                 6004,
+                MonitorKind::Yx,
                 "pq_priority",
                 "有功/无功优先使能",
                 None,
                 |c| c.pq_priority.code() as f64,
             ),
-            (6005, "grid.p_set", "并网有功给定", Some("kW"), |c| {
-                c.p_set
-            }),
+            (
+                6005,
+                MonitorKind::Yc,
+                "grid.p_set",
+                "并网有功给定",
+                Some("kW"),
+                |c| c.p_set,
+            ),
             (
                 6006,
+                MonitorKind::Yc,
                 "grid.q_set",
                 "并网无功给定",
                 Some("kvar"),
                 |c| c.q_set,
             ),
-            (6007, "grid.pf_set", "并网功率因数给定", None, |c| {
-                c.pf_set
-            }),
-            (6020, "standby.enable", "待机使能", None, |c| {
-                c.standby_enable as u8 as f64
-            }),
-            (6021, "soc_balance.ctrl", "SOC均衡控制", None, |c| {
-                c.soc_balance_ctrl as f64
-            }),
+            (
+                6007,
+                MonitorKind::Yc,
+                "grid.pf_set",
+                "并网功率因数给定",
+                None,
+                |c| c.pf_set,
+            ),
+            (
+                6020,
+                MonitorKind::Yx,
+                "standby.enable",
+                "待机使能",
+                None,
+                |c| c.standby_enable as u8 as f64,
+            ),
+            (
+                6021,
+                MonitorKind::Yx,
+                "soc_balance.ctrl",
+                "SOC均衡控制",
+                None,
+                |c| c.soc_balance_ctrl as f64,
+            ),
             (
                 6022,
+                MonitorKind::Yc,
                 "power.deadband",
                 "功率调节死区",
                 Some("kW"),
@@ -656,6 +823,7 @@ impl EmuTable {
             ),
             (
                 6023,
+                MonitorKind::Yc,
                 "power.period",
                 "功率调节周期",
                 Some("ms"),
@@ -663,6 +831,7 @@ impl EmuTable {
             ),
             (
                 6024,
+                MonitorKind::Yc,
                 "power.ramp",
                 "功率调节速率",
                 Some("kW/s"),
@@ -670,6 +839,7 @@ impl EmuTable {
             ),
             (
                 6025,
+                MonitorKind::Yc,
                 "soc_balance.deadband",
                 "SOC均衡死区",
                 Some("%"),
@@ -677,6 +847,7 @@ impl EmuTable {
             ),
             (
                 6026,
+                MonitorKind::Yc,
                 "trickle.chg_soc",
                 "充电涓流阈值",
                 Some("%"),
@@ -684,39 +855,89 @@ impl EmuTable {
             ),
             (
                 6027,
+                MonitorKind::Yc,
                 "trickle.dis_soc",
                 "放电涓流阈值",
                 Some("%"),
                 |c| c.trickle_dis_soc,
             ),
-            (6101, "mode", "控制模式", None, |c| c.mode.code() as f64),
-            (6102, "auto.strategy", "自动策略", None, |c| {
-                c.auto_strategy as f64
+            (6101, MonitorKind::Yx, "mode", "控制模式", None, |c| {
+                c.mode.code() as f64
             }),
-            (6103, "demand.limit", "需量上限", Some("kW"), |c| {
-                c.demand_limit
-            }),
-            (6104, "antireflux.limit", "逆流上限", Some("kW"), |c| {
-                c.antireflux_limit
-            }),
-            (6105, "soc.min", "SOC下限", Some("%"), |c| c.soc_min),
-            (6106, "soc.max", "SOC上限", Some("%"), |c| c.soc_max),
-            (7101, "antireflux.enable", "防逆流投退", None, |c| {
-                c.antireflux_enable as u8 as f64
-            }),
-            (7102, "pfr.enable", "一次调频投退", None, |c| {
-                c.pfr_enable as u8 as f64
-            }),
-            (7103, "agc.enable", "AGC投退", None, |c| {
-                c.agc_enable as u8 as f64
-            }),
+            (
+                6102,
+                MonitorKind::Yx,
+                "auto.strategy",
+                "自动策略",
+                None,
+                |c| c.auto_strategy as f64,
+            ),
+            (
+                6103,
+                MonitorKind::Yc,
+                "demand.limit",
+                "需量上限",
+                Some("kW"),
+                |c| c.demand_limit,
+            ),
+            (
+                6104,
+                MonitorKind::Yc,
+                "antireflux.limit",
+                "逆流上限",
+                Some("kW"),
+                |c| c.antireflux_limit,
+            ),
+            (
+                6105,
+                MonitorKind::Yc,
+                "soc.min",
+                "SOC下限",
+                Some("%"),
+                |c| c.soc_min,
+            ),
+            (
+                6106,
+                MonitorKind::Yc,
+                "soc.max",
+                "SOC上限",
+                Some("%"),
+                |c| c.soc_max,
+            ),
+            (
+                7101,
+                MonitorKind::Yx,
+                "antireflux.enable",
+                "防逆流投退",
+                None,
+                |c| c.antireflux_enable as u8 as f64,
+            ),
+            (
+                7102,
+                MonitorKind::Yx,
+                "pfr.enable",
+                "一次调频投退",
+                None,
+                |c| c.pfr_enable as u8 as f64,
+            ),
+            (
+                7103,
+                MonitorKind::Yx,
+                "agc.enable",
+                "AGC投退",
+                None,
+                |c| c.agc_enable as u8 as f64,
+            ),
         ];
-        for (id, key, name, unit, get) in readbacks {
+        for (id, kind, key, name, unit, get) in readbacks {
             let key = format!("rb.{key}");
-            self.add(id, &key, name, unit, &zero_f, move |s| num(get(&s.control)));
+            self.add(id, kind, &key, name, unit, &zero_f, move |s| {
+                num(get(&s.control))
+            });
         }
         self.add(
             7104,
+            MonitorKind::Yx,
             "rb.avc.enable",
             "AVC投退",
             None,
@@ -725,9 +946,11 @@ impl EmuTable {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn add(
         &mut self,
         id: PointId,
+        kind: MonitorKind,
         key: &str,
         name: &str,
         unit: Option<&str>,
@@ -740,10 +963,32 @@ impl EmuTable {
         };
         self.slots.push(Slot {
             id,
+            kind,
             meta: meta.into_shared(),
             zero: zero.clone(),
             get: Box::new(get),
         });
+    }
+
+    /// 与发布点共享定义，不提供占位采集值或命令写权限。
+    pub fn monitor_points(&self) -> Vec<MonitorPoint> {
+        let mut points: Vec<_> = self
+            .slots
+            .iter()
+            .map(|slot| MonitorPoint {
+                id: slot.id,
+                meta: slot.meta.clone(),
+                kind: slot.kind,
+            })
+            .collect();
+        let comm = DataPoint::comm_status(false);
+        points.push(MonitorPoint {
+            id: comm.id,
+            meta: comm.meta,
+            kind: MonitorKind::Yx,
+        });
+        points.sort_by_key(|p| p.id);
+        points
     }
 
     pub fn len(&self) -> usize {

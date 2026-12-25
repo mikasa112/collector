@@ -321,6 +321,46 @@ fn emu_table_renders_stable_ids_and_marks_unavailable_points_invalid() {
     let table = EmuTable::new(&cfg);
     let state = Sampler::new(Arc::new(cfg)).sample(&center, Instant::now());
     let points = table.render(&state);
+    let catalog = table.monitor_points();
+    assert_eq!(catalog.len(), points.len());
+    for point in &points {
+        let definition = catalog.iter().find(|p| p.id == point.id).unwrap();
+        assert_eq!(definition.meta, point.meta);
+    }
+    use collector_control::emu::MonitorKind::{Yc, Yx};
+    for id in [
+        1013, 1301, 1701, 2101, 2109, 2110, 2211, 2213, 2305, 3101, 3108, 6005, 6022, 6103,
+    ] {
+        assert_eq!(
+            catalog.iter().find(|p| p.id == id).unwrap().kind,
+            Yc,
+            "{id}"
+        );
+    }
+    for id in [
+        2008,
+        2106,
+        2107,
+        2201,
+        2212,
+        2303,
+        3100,
+        3106,
+        3107,
+        3113,
+        6001,
+        6020,
+        6101,
+        7101,
+        COMM_STATUS_ID,
+    ] {
+        assert_eq!(
+            catalog.iter().find(|p| p.id == id).unwrap().kind,
+            Yx,
+            "{id}"
+        );
+    }
+    assert!(catalog.iter().all(|p| !(4000..6000).contains(&p.id)));
 
     let by_id = |id| {
         points

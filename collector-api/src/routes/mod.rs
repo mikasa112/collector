@@ -141,6 +141,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn emu_catalog_endpoint_uses_control_definitions() {
+        use salvo::test::{ResponseExt, TestClient};
+        let (service, token) = control_service().await;
+        let mut response = TestClient::get("http://localhost/v1/devices/emu/points")
+            .send(&service)
+            .await;
+        assert_eq!(response.status_code, Some(salvo::http::StatusCode::OK));
+        let json: serde_json::Value = response.take_json().await.unwrap();
+        let points = json["data"].as_array().unwrap();
+        for (id, kind) in [(1013, "yc"), (3100, "yx"), (6005, "yc"), (7101, "yx")] {
+            let point = points.iter().find(|p| p["id"] == id).unwrap();
+            assert_eq!(point["kind"], kind);
+            assert_eq!(point["writable"], false);
+            assert!(point.get("value").is_none());
+        }
+        assert!(points.iter().all(|p| p["kind"] != "other"));
+        token.cancel();
+    }
+
+    #[tokio::test]
     async fn control_endpoints_manage_tariff_and_curves() {
         use salvo::http::StatusCode;
         use salvo::test::{ResponseExt, TestClient};

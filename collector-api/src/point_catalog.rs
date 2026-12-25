@@ -39,6 +39,31 @@ impl PointDefinition {
     }
 }
 
+/// EMU 只读目录来自控制层的同一份点位定义；命令仍走站级控制入口。
+pub fn emu(points: &[collector_control::emu::MonitorPoint]) -> Vec<PointDefinition> {
+    use collector_control::emu::MonitorKind;
+    points
+        .iter()
+        .map(|p| PointDefinition {
+            id: p.id,
+            key: p.meta.key.to_string(),
+            name: p.meta.name.to_string(),
+            name_en: p
+                .meta
+                .translator
+                .as_ref()
+                .map_or_else(|| p.meta.name.to_string(), |t| t.en.to_string()),
+            kind: match p.kind {
+                MonitorKind::Yc => "yc",
+                MonitorKind::Yx => "yx",
+            },
+            writable: false,
+            unit: p.meta.unit.as_ref().map(ToString::to_string),
+            words: p.meta.words.clone(),
+        })
+        .collect()
+}
+
 fn modbus_access(
     kind: Option<&'static str>,
     register: collector_core::config::modbus_conf::RegisterType,
@@ -141,6 +166,31 @@ mod tests {
     use super::*;
     use collector_core::config::modbus_conf::RegisterType::*;
     use collector_core::core::point::PointMeta;
+
+    #[test]
+    fn emu_readbacks_are_classified_without_write_access_or_fake_samples() {
+        let config =
+            serde_json::from_value(serde_json::json!({"version": 1, "units": []})).unwrap();
+        let table = collector_control::emu::EmuTable::new(&config);
+        let catalog = emu(&table.monitor_points());
+        for (id, kind) in [
+            (1701, "yc"),
+            (6005, "yc"),
+            (6101, "yx"),
+            (7101, "yx"),
+            (65535, "yx"),
+        ] {
+            assert_eq!(catalog.iter().find(|p| p.id == id).unwrap().kind, kind);
+        }
+        assert!(catalog.iter().all(|p| !p.writable));
+        let json = serde_json::to_value(catalog).unwrap();
+        assert!(
+            json.as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p.get("value").is_none() && p.get("quality").is_none())
+        );
+    }
 
     #[test]
     fn modbus_controls_require_both_declared_type_and_writable_register() {

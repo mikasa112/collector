@@ -25,12 +25,10 @@ use tokio::sync::{Mutex, mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
-use crate::command::{
-    EmuAdmission, Write, WritePoint, check_grid_meter, check_state, check_value,
-};
+use crate::command::{EmuAdmission, Write, WritePoint, check_grid_meter, check_state, check_value};
 use crate::config::{ConfigError, ControlConfig, EMU_DEVICE_ID, ExitAction};
 use crate::controller::{Controller, Dispatch, DispatchResult};
-use crate::emu::EmuTable;
+use crate::emu::{EmuTable, MonitorPoint};
 use crate::events::{Draft, Event, EventKind, Level};
 use crate::input::Sampler;
 use crate::model::{CmdStatus, Health, StationState, cmd_error};
@@ -156,6 +154,7 @@ impl ScheduleService {
 
 #[derive(Clone)]
 pub struct ControlHandle {
+    monitor_points: watch::Receiver<Arc<Vec<MonitorPoint>>>,
     state: watch::Receiver<Arc<StationState>>,
     schedule: ScheduleService,
     store: Store,
@@ -163,6 +162,11 @@ pub struct ControlHandle {
 }
 
 impl ControlHandle {
+    /// 当前 EMU 实例的只读点位目录，随成功重启更新。
+    pub fn monitor_points(&self) -> Arc<Vec<MonitorPoint>> {
+        self.monitor_points.borrow().clone()
+    }
+
     /// 最近一次周期得到的站状态。
     pub fn state(&self) -> Arc<StationState> {
         self.state.borrow().clone()
@@ -204,6 +208,7 @@ pub enum StartError {
 
 /// 跨实例不变的部分。
 struct Shared {
+    monitor_tx: watch::Sender<Arc<Vec<MonitorPoint>>>,
     center: &'static DataCenter,
     store: Store,
     known: Arc<HashSet<String>>,
@@ -565,7 +570,9 @@ pub async fn start(
     let (persist_tx, persist_rx) = watch::channel(Persisted::default());
     // 状态通道先用占位，实例建立后立即替换为初始状态。
     let (state_tx, state_rx) = watch::channel(Arc::new(StationState::placeholder()));
+    let (monitor_tx, monitor_points) = watch::channel(Arc::new(Vec::new()));
     let shared = Shared {
+        monitor_tx,
         center,
         store: store.clone(),
         known: Arc::new(known_devices.clone()),
@@ -584,7 +591,11 @@ pub async fn start(
     shared.persist_tx.send_replace(first.controller.persisted());
     shared.state_tx.send_replace(Arc::new(initial));
 
+    shared
+        .monitor_tx
+        .send_replace(Arc::new(first.table.monitor_points()));
     let handle = ControlHandle {
+        monitor_points,
         state: state_rx,
         schedule: ScheduleService {
             store: store.clone(),
@@ -635,6 +646,9 @@ pub async fn start(
                                 Level::Info,
                                 format!("EMU 重启完成，配置版本 {}", next.config.version),
                             ));
+                            shared
+                                .monitor_tx
+                                .send_replace(Arc::new(next.table.monitor_points()));
                             inst = next;
                         }
                         Err(e) => {
@@ -648,6 +662,9 @@ pub async fn start(
                             match Instance::create((*old).clone(), &shared).await {
                                 Ok((next, initial)) => {
                                     shared.state_tx.send_replace(Arc::new(initial));
+                                    shared
+                                        .monitor_tx
+                                        .send_replace(Arc::new(next.table.monitor_points()));
                                     inst = next;
                                 }
                                 Err(e) => {
