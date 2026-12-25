@@ -237,7 +237,14 @@ pub(crate) fn build_configs(path: String) -> Result<ModbusConfigs, ModbusConfigs
             let excel_row = row_offset + idx as u32 + 1;
             for expanded in expand_row(row) {
                 match ModbusConfig::build(&expanded) {
-                    Ok(config) => {
+                    Ok(mut config) => {
+                        config.telemetry_kind = Some(match sheet {
+                            "遥测" => "yc",
+                            "遥信" => "yx",
+                            "遥控" => "yk",
+                            "遥调" => "yt",
+                            _ => "other",
+                        });
                         configs.push(config);
                     }
                     Err(err) => {
@@ -280,6 +287,8 @@ pub(crate) fn build_configs(path: String) -> Result<ModbusConfigs, ModbusConfigs
 
 #[derive(Debug, Clone)]
 pub struct ModbusConfig {
+    /// 原始工作表的四遥类型，供管理页面使用，不改变协议读写规则。
+    pub telemetry_kind: Option<&'static str>,
     pub id: u16,
     pub name: Arc<str>,
     pub data_type: ModbusDataType,
@@ -368,6 +377,7 @@ impl ModbusConfig {
             .map(|v| WarnLevel::from(v as u8))
             .filter(|lvl| *lvl != WarnLevel::None);
         Ok(ModbusConfig {
+            telemetry_kind: None,
             id,
             name,
             data_type,

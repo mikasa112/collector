@@ -10,5 +10,9 @@ pub(crate) fn router() -> Router {
                 .hoop(require_role(Role::Admin))
                 .push(Router::with_path("set").post(handlers::data::set)),
         )
-        .push(Router::with_path("devices").get(handlers::data::list_devices))
+        .push(
+            Router::with_path("devices")
+                .get(handlers::data::list_devices)
+                .push(Router::with_path("{dev}/points").get(handlers::data::point_catalog)),
+        )
 }

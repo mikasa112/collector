@@ -160,7 +160,7 @@ onMounted(() => {
         <h2>字段元模型映射</h2>
         <button class="btn" type="button" :disabled="listLoading" @click="loadBindings">刷新</button>
       </div>
-      <p class="hint">策略代码中的逻辑字段（如 SOC）默认绑定到内置的设备点位，此处可覆盖为其它点位，保存后立即生效、无需重启。</p>
+      <p class="hint">此页只管理已由业务模块注册的逻辑字段。当前站控使用独立配置，不读取此映射；没有注册字段时列表为空。覆盖保存后刷新注册表，仅影响使用该注册表的模块。</p>
       <p v-if="listError" class="error">{{ listError }}</p>
 
       <table>

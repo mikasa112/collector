@@ -10,6 +10,7 @@ pub(crate) mod core;
 pub(crate) mod dao;
 pub(crate) mod handlers;
 pub mod management;
+pub mod point_catalog;
 pub(crate) mod middleware;
 pub(crate) mod models;
 pub(crate) mod routes;

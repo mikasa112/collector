@@ -249,6 +249,7 @@ pub async fn cmd() {
     }
 
     let known_devices: HashSet<String> = project.project.devices.keys().cloned().collect();
+    let point_catalog = collector_api::point_catalog::build(&project.project.devices);
     let devices = std::mem::take(&mut project.project.devices);
     let mut manager = DevManager::new(devices);
     manager.start_all().await;
@@ -287,7 +288,8 @@ pub async fn cmd() {
             project.source.clone(),
         )
         .expect("管理路径初始化失败")
-        .with_control(control),
+        .with_control(control)
+        .with_point_catalog(point_catalog),
     );
     start_api_server(shutdown.clone(), management);
 

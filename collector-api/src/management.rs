@@ -17,9 +17,15 @@ pub struct Management {
     pub files: Arc<FileStore>,
     /// 站级控制句柄；未启用站级控制时为 None，相关接口返回 503。
     pub control: Option<collector_control::ControlHandle>,
+    pub point_catalog: crate::point_catalog::PointCatalog,
 }
 
 impl Management {
+    pub fn with_point_catalog(mut self, catalog: crate::point_catalog::PointCatalog) -> Self {
+        self.point_catalog = catalog;
+        self
+    }
+
     pub fn with_control(mut self, control: Option<collector_control::ControlHandle>) -> Self {
         self.control = control;
         self
@@ -45,6 +51,7 @@ impl Management {
             active_config,
             files: Arc::new(FileStore::default()),
             control: None,
+            point_catalog: Default::default(),
         })
     }
 }

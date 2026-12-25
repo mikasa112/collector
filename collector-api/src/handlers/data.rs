@@ -1,6 +1,6 @@
 use collector_core::center::data_center;
 use collector_core::core::point::{PointId, Val};
-use salvo::{Request, handler};
+use salvo::{Depot, Request, handler};
 use validator::Validate;
 
 use crate::{
@@ -54,6 +54,28 @@ pub async fn set(
 }
 
 #[handler]
-pub async fn list_devices() -> ApiResult<ObjResponse<Vec<String>>> {
-    Ok(ObjResponse::ok(data_center().dev_ids()))
+pub async fn list_devices(depot: &mut Depot) -> ApiResult<ObjResponse<Vec<String>>> {
+    let management = crate::middleware::inject::management(depot)?;
+    let mut devices = data_center().dev_ids();
+    devices.extend(management.point_catalog.keys().cloned());
+    devices.sort();
+    devices.dedup();
+    Ok(ObjResponse::ok(devices))
+}
+
+/// 已启用的运行时点表目录，不包含伪造的采集值。
+#[handler]
+pub async fn point_catalog(
+    req: &mut Request,
+    depot: &mut Depot,
+) -> ApiResult<ObjResponse<Vec<crate::point_catalog::PointDefinition>>> {
+    let dev = req
+        .param::<String>("dev")
+        .ok_or_else(|| crate::services::ServiceError::invalid_parameter("缺少设备 ID"))?;
+    let management = crate::middleware::inject::management(depot)?;
+    let definitions = management.point_catalog.get(&dev).cloned();
+    if definitions.is_none() && !data_center().dev_ids().contains(&dev) {
+        return Err(crate::services::ServiceError::not_found("设备不存在").into());
+    }
+    Ok(ObjResponse::ok(definitions.unwrap_or_default()))
 }

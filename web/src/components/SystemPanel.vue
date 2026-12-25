@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, ref } from 'vue'
 import {
   ApiError,
   getConfig,
@@ -14,6 +14,8 @@ import {
 } from '../api'
 
 import { confirmAction, mayLeave, notifySuccess, reloadAfterRestart, useEditorGuard } from '../composables/interaction'
+
+const ServiceStatus = defineAsyncComponent(() => import('./ServiceStatus.vue'))
 
 const configText = ref('')
 const loadedContent = ref('')
@@ -419,6 +421,7 @@ onBeforeUnmount(stopPolling)
 </script>
 
 <template>
+  <ServiceStatus />
   <p v-if="configState" class="hint">配置文件：{{ configState.config_path }}；当前脚本目录：{{ configState.active_script_dir }}。{{ configState.restart_required ? '磁盘配置与启动配置不同，需重启生效。' : '磁盘配置与启动配置一致。' }}</p>
   <div class="panel">
     <fieldset class="operation-group" :disabled="busy" :aria-busy="busy">

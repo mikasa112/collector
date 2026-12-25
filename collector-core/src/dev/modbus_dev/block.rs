@@ -442,6 +442,7 @@ mod tests {
         data_type: ModbusDataType,
     ) -> ModbusConfig {
         ModbusConfig {
+            telemetry_kind: None,
             meta: Default::default(),
             id: 1,
             name: "p".into(),

@@ -63,6 +63,19 @@ export class ApiError extends Error {
   }
 }
 
+async function responseJson(res: Response) {
+  try {
+    return await res.json()
+  } catch {
+    throw new ApiError(
+      res.status,
+      res.status === 404
+        ? '当前后端未提供此接口（系统和网络管理仅支持 Linux）'
+        : `服务返回了无法识别的响应（HTTP ${res.status}）`,
+    )
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   const token = getToken()
@@ -73,7 +86,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 401) {
     clearToken()
   }
-  const body: ObjResponse<T> = await res.json()
+  const body: ObjResponse<T> = await responseJson(res)
   if (!res.ok || body.status >= 400) {
     throw new ApiError(body.status ?? res.status, body.msg ?? '请求失败')
   }
@@ -89,7 +102,10 @@ interface ListResponseBody<T> {
 
 // 列表接口（ListResponse）和其它接口（ObjResponse）响应体字段不同（data 是数组、err_msg 而非 msg），
 // 但出错时后端统一走 Code::write 渲染 ObjResponse，所以这里兼容读取 msg/err_msg 两种错误字段。
-async function listRequest<T>(path: string, init?: RequestInit): Promise<{ data: T[]; total: number }> {
+async function listRequest<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<{ data: T[]; total: number }> {
   const headers = new Headers(init?.headers)
   const token = getToken()
   if (token) {
@@ -99,9 +115,12 @@ async function listRequest<T>(path: string, init?: RequestInit): Promise<{ data:
   if (res.status === 401) {
     clearToken()
   }
-  const body: ListResponseBody<T> & { msg?: string } = await res.json()
+  const body: ListResponseBody<T> & { msg?: string } = await responseJson(res)
   if (!res.ok || body.status >= 400) {
-    throw new ApiError(body.status ?? res.status, body.msg ?? body.err_msg ?? '请求失败')
+    throw new ApiError(
+      body.status ?? res.status,
+      body.msg ?? body.err_msg ?? '请求失败',
+    )
   }
   return { data: body.data ?? [], total: body.total ?? 0 }
 }
@@ -118,7 +137,10 @@ export function getConfig(): Promise<string> {
   return request<string>('/v1/system/config')
 }
 
-export function putConfig(content: string, expected_content: string): Promise<void> {
+export function putConfig(
+  content: string,
+  expected_content: string,
+): Promise<void> {
   return request<void>('/v1/system/config', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -136,12 +158,18 @@ export function listBackups(): Promise<BackupInfo[]> {
   return request<BackupInfo[]>('/v1/system/backups')
 }
 
-export function restoreBackup(name: string, expected_content: string): Promise<void> {
-  return request<void>(`/v1/system/backups/${encodeURIComponent(name)}/restore`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expected_content }),
-  })
+export function restoreBackup(
+  name: string,
+  expected_content: string,
+): Promise<void> {
+  return request<void>(
+    `/v1/system/backups/${encodeURIComponent(name)}/restore`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expected_content }),
+    },
+  )
 }
 
 export function restart(): Promise<void> {
@@ -168,10 +196,16 @@ export function listScripts(): Promise<ScriptEntry[]> {
 }
 
 export function getScript(path: string): Promise<string> {
-  return request<string>(`/v1/system/scripts/file?path=${encodeURIComponent(path)}`)
+  return request<string>(
+    `/v1/system/scripts/file?path=${encodeURIComponent(path)}`,
+  )
 }
 
-export function saveScript(path: string, content: string, expected_content: string): Promise<void> {
+export function saveScript(
+  path: string,
+  content: string,
+  expected_content: string,
+): Promise<void> {
   return request<void>('/v1/system/scripts/file', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -187,12 +221,34 @@ export function createScript(path: string, content: string): Promise<void> {
   })
 }
 
-export function deleteScript(path: string, expected_content: string): Promise<void> {
-  return request<void>(`/v1/system/scripts/file?path=${encodeURIComponent(path)}`, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expected_content }),
-  })
+export function deleteScript(
+  path: string,
+  expected_content: string,
+): Promise<void> {
+  return request<void>(
+    `/v1/system/scripts/file?path=${encodeURIComponent(path)}`,
+    {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expected_content }),
+    },
+  )
+}
+
+export interface PointDefinition {
+  id: number
+  key: string
+  name: string
+  name_en: string
+  kind: 'yc' | 'yx' | 'yk' | 'yt' | 'other'
+  writable: boolean
+  unit?: string | null
+  words?: Record<string, { zh: string; en: string }> | null
+}
+export function listDevicePoints(dev: string): Promise<PointDefinition[]> {
+  return request<PointDefinition[]>(
+    `/v1/devices/${encodeURIComponent(dev)}/points`,
+  )
 }
 
 export function listDevices(): Promise<string[]> {
@@ -214,7 +270,10 @@ export interface FieldBindingView {
   updated_by?: string
 }
 
-export function listFieldBindings(): Promise<{ data: FieldBindingView[]; total: number }> {
+export function listFieldBindings(): Promise<{
+  data: FieldBindingView[]
+  total: number
+}> {
   return listRequest<FieldBindingView>('/v1/field_binding/list')
 }
 
@@ -234,9 +293,12 @@ export function setFieldBinding(params: SetFieldBindingParams): Promise<void> {
 }
 
 export function resetFieldBinding(fieldKey: string): Promise<void> {
-  return request<void>(`/v1/field_binding?field_key=${encodeURIComponent(fieldKey)}`, {
-    method: 'DELETE',
-  })
+  return request<void>(
+    `/v1/field_binding?field_key=${encodeURIComponent(fieldKey)}`,
+    {
+      method: 'DELETE',
+    },
+  )
 }
 
 export interface SetPointParam {
@@ -246,8 +308,14 @@ export interface SetPointParam {
 }
 
 // 对应后端 POST /v1/data/set（需要 admin 角色），value 为数字或数字数组
-interface CommandReceipt {
-  items: { index: number; id: number; device: string; status: 'accepted' | 'rejected'; error: string | null }[]
+export interface CommandReceipt {
+  items: {
+    index: number
+    id: number
+    device: string
+    status: 'accepted' | 'rejected'
+    error: string | null
+  }[]
 }
 
 export async function setPoints(points: SetPointParam[]): Promise<void> {
@@ -258,12 +326,21 @@ export async function setPoints(points: SetPointParam[]): Promise<void> {
   })
   const rejected = receipt.items.filter((item) => item.status === 'rejected')
   if (rejected.length) {
-    throw new ApiError(409, `已接受 ${receipt.items.length - rejected.length} 项，拒绝 ${rejected.length} 项：${rejected.map((item) => item.error).join('；')}`)
+    throw new ApiError(
+      409,
+      `已接受 ${receipt.items.length - rejected.length} 项，拒绝 ${rejected.length} 项：${rejected.map((item) => item.error).join('；')}`,
+    )
   }
 }
 
-export interface ConfigState { config_path: string; active_script_dir: string; restart_required: boolean }
-export function getConfigState(): Promise<ConfigState> { return request<ConfigState>('/v1/system/config-state') }
+export interface ConfigState {
+  config_path: string
+  active_script_dir: string
+  restart_required: boolean
+}
+export function getConfigState(): Promise<ConfigState> {
+  return request<ConfigState>('/v1/system/config-state')
+}
 
 // ---------------------------------------------------------------- 站级控制（/v1/control/*）
 
@@ -375,7 +452,9 @@ export function putTariff(tariff: Tariff): Promise<void> {
   })
 }
 
-export type CurveRule = { kind: 'weekdays'; days: number[] } | { kind: 'dates'; dates: string[] }
+export type CurveRule =
+  | { kind: 'weekdays'; days: number[] }
+  | { kind: 'dates'; dates: string[] }
 
 export interface CurveSegment {
   start: string
@@ -395,7 +474,9 @@ export function listCurves(): Promise<{ data: PlanCurve[]; total: number }> {
   return listRequest<PlanCurve>('/v1/control/curves')
 }
 
-export function createCurve(curve: Omit<PlanCurve, 'id'>): Promise<{ id: number }> {
+export function createCurve(
+  curve: Omit<PlanCurve, 'id'>,
+): Promise<{ id: number }> {
   return request<{ id: number }>('/v1/control/curves', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -415,7 +496,13 @@ export function deleteCurve(id: number): Promise<void> {
   return request<void>(`/v1/control/curves/${id}`, { method: 'DELETE' })
 }
 
-export type EventKind = 'command' | 'mode' | 'protect' | 'run' | 'unit' | 'system'
+export type EventKind =
+  | 'command'
+  | 'mode'
+  | 'protect'
+  | 'run'
+  | 'unit'
+  | 'system'
 export type EventLevel = 'info' | 'warn' | 'alarm'
 
 export interface ControlEvent {
@@ -433,11 +520,158 @@ export interface EventFilter {
   limit?: number
 }
 
-export function listEvents(filter: EventFilter = {}): Promise<{ data: ControlEvent[]; total: number }> {
+export function listEvents(
+  filter: EventFilter = {},
+): Promise<{ data: ControlEvent[]; total: number }> {
   const q = new URLSearchParams()
   for (const [k, v] of Object.entries(filter)) {
     if (v !== undefined && v !== '') q.set(k, String(v))
   }
   const qs = q.toString()
   return listRequest<ControlEvent>(`/v1/control/events${qs ? `?${qs}` : ''}`)
+}
+
+// Administration APIs: request() supplies the same JWT/error handling as existing pages.
+const jsonBody = (method: string, body?: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+})
+export interface UserSummary {
+  id: number
+  account: string
+  name: string | null
+  role: Role
+  created_at: string
+  updated_at: string
+}
+export interface UserDraft {
+  name?: string
+  username: string
+  password: string
+  role: Role
+}
+export function listUsers() {
+  return listRequest<UserSummary>('/v1/user/list')
+}
+export function createUser(body: UserDraft) {
+  return request<void>('/v1/user', jsonBody('POST', body))
+}
+export function updateUser(
+  id: number,
+  body: { name?: string; password?: string; role?: Role },
+) {
+  return request<void>(`/v1/user/${id}`, jsonBody('PUT', body))
+}
+export function deleteUser(id: number) {
+  return request<void>(`/v1/user/${id}`, { method: 'DELETE' })
+}
+export interface AlarmEntry {
+  id: number
+  alarm_code: number
+  alarm_name: string
+  alarm_dev: string
+  alarm_level: number
+  alarm_status: number
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+export interface AlarmFilter {
+  page: number
+  size: number
+  alarm_dev?: string
+  alarm_name?: string
+  sort_by: string
+  order: string
+}
+export function listAlarms(filter: AlarmFilter) {
+  const params = new URLSearchParams()
+  Object.entries(filter).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') params.set(key, String(value))
+  })
+  return listRequest<AlarmEntry>(`/v1/alarm/list?${params}`)
+}
+export interface ProjectInfo {
+  name: string | null
+  title: string | null
+  version: string | null
+  rated_power_kw: number | null
+  rated_energy_kwh: number | null
+  software_version: string
+  logo_url: string | null
+}
+export function getProjectInfo() {
+  return request<ProjectInfo>('/v1/project/info')
+}
+export function updateProjectInfo(
+  body: Partial<Omit<ProjectInfo, 'software_version' | 'logo_url'>>,
+) {
+  return request<void>('/v1/project/info', jsonBody('PUT', body))
+}
+export function uploadProjectLogo(file: File) {
+  const body = new FormData()
+  body.append('logo', file)
+  return request<void>('/v1/project/logo', { method: 'POST', body })
+}
+export function deleteProjectLogo() {
+  return request<void>('/v1/project/logo', { method: 'DELETE' })
+}
+export interface WifiNetwork {
+  ssid: string
+  strength: number
+  frequency: number
+}
+export interface Ipv4Info {
+  method: string | null
+  addresses: { address: string; prefix: number }[]
+  gateway: string | null
+  dns: string[]
+}
+export interface EthernetInterface {
+  name: string
+  mac: string
+  state: string
+  carrier: boolean
+  speed_mbps: number | null
+  connection: string | null
+  configured: Ipv4Info
+  current: Ipv4Info
+}
+export interface EthernetDraft {
+  name: string
+  method: 'auto' | 'manual'
+  address?: string
+  prefix?: number
+  gateway?: string
+  dns: string[]
+  rollback_secs: number
+}
+export function scanWifi() {
+  return listRequest<WifiNetwork>('/v1/network/wifi_scan')
+}
+export function connectWifi(ssid: string, password?: string) {
+  return request<void>(
+    '/v1/network/wifi_connect',
+    jsonBody('POST', { ssid, ...(password ? { password } : {}) }),
+  )
+}
+export function listEthernet() {
+  return listRequest<EthernetInterface>('/v1/network/ethernet')
+}
+export function applyEthernet(body: EthernetDraft) {
+  return request<{ rollback_secs: number }>(
+    '/v1/network/ethernet',
+    jsonBody('POST', body),
+  )
+}
+export function confirmEthernet() {
+  return request<void>('/v1/network/ethernet/confirm', { method: 'POST' })
+}
+export type PointWrite = { dev_id: string; value: number | number[] } & (
+  | { point_id: number; point_key?: never }
+  | { point_key: string; point_id?: never }
+)
+export function submitPoints(points: PointWrite[]) {
+  return request<CommandReceipt>('/v1/data/set', jsonBody('POST', { points }))
 }

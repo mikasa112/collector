@@ -12,6 +12,7 @@ import {
   clearToken,
   currentRole,
   loggedIn,
+  isAdmin,
   login,
   setToken,
 } from './api'
@@ -19,6 +20,7 @@ import InteractionHost from './components/InteractionHost.vue'
 import PageLoading from './components/PageLoading.vue'
 import PageError from './components/PageError.vue'
 import { hasPendingWork, mayLeave } from './composables/interaction'
+import { projectInfo, refreshProjectInfo } from './composables/project'
 const pages = [
   {
     id: 'overview',
@@ -77,6 +79,60 @@ const pages = [
     load: () => import('./components/SystemPanel.vue'),
   },
 ]
+pages.push(
+  {
+    id: 'alarms',
+    label: '告警历史',
+    icon: '⚑',
+    group: '工作空间',
+    desc: '查询设备告警、恢复状态与发生记录。',
+    load: () => import('./components/AlarmHistory.vue'),
+  },
+  {
+    id: 'commands',
+    label: '批量下发',
+    icon: '↗',
+    group: '工作空间',
+    desc: '按 ID 或 Key 下发设备命令，逐项查看接受回执。',
+    load: () => import('./components/BatchCommands.vue'),
+  },
+  {
+    id: 'users',
+    label: '用户管理',
+    icon: '♙',
+    group: '配置管理',
+    desc: '账号、角色与访问权限管理。',
+    load: () => import('./components/UserManagement.vue'),
+  },
+  {
+    id: 'project',
+    label: '项目信息',
+    icon: '▣',
+    group: '配置管理',
+    desc: '项目资料、额定参数与控制台品牌。',
+    load: () => import('./components/ProjectSettings.vue'),
+  },
+  {
+    id: 'network',
+    label: '网络管理',
+    icon: '⌁',
+    group: '配置管理',
+    desc: '有线网口配置、Wi-Fi 扫描与连接。',
+    load: () => import('./components/NetworkSettings.vue'),
+  },
+)
+const adminPages = new Set(['users', 'commands', 'system', 'scripts'])
+const allowed = (id: string) => !adminPages.has(id) || isAdmin()
+const visiblePages = computed(() => pages.filter((p) => allowed(p.id)))
+const brandTitle = computed(
+  () => projectInfo.value?.title || projectInfo.value?.name || 'COLLECTOR',
+)
+const brandSubtitle = computed(
+  () => projectInfo.value?.name || '工业数据与能源控制',
+)
+onMounted(() => {
+  refreshProjectInfo().catch(() => {})
+})
 const components = Object.fromEntries(
   pages.map((p) => [
     p.id,
@@ -99,7 +155,7 @@ const menuOpen = ref(false)
 const collapsed = ref(false)
 const search = ref('')
 const results = computed(() =>
-  pages.filter((p) => p.label.includes(search.value.trim())),
+  visiblePages.value.filter((p) => p.label.includes(search.value.trim())),
 )
 const username = ref(''),
   password = ref(''),
@@ -133,6 +189,7 @@ async function doLogout() {
   }
 }
 async function switchTab(next: string) {
+  if (!allowed(next)) return
   if (next !== tab.value && !(await mayLeave())) return
   tab.value = next
   history.replaceState(null, '', `#${next}`)
@@ -154,8 +211,15 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
   <div v-if="!loggedIn" class="login-screen">
     <section class="login-story">
       <a class="brand" href="#"
-        ><span class="brand-mark">C</span
-        ><span>COLLECTOR<small>工业数据与能源控制</small></span></a
+        ><img
+          v-if="projectInfo?.logo_url"
+          class="brand-logo"
+          :src="projectInfo.logo_url"
+          alt="项目 Logo"
+        /><span v-else class="brand-mark">C</span
+        ><span
+          >{{ brandTitle }}<small>{{ brandSubtitle }}</small></span
+        ></a
       >
       <div class="story-copy">
         <div class="eyebrow">CONNECTED INTELLIGENCE</div>
@@ -176,7 +240,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       <form class="login-form" @submit.prevent="doLogin">
         <span class="eyebrow">WORKSPACE ACCESS</span>
         <h2>欢迎回来</h2>
-        <p class="muted">登录 Collector 管理控制台</p>
+        <p class="muted">登录 {{ brandTitle }} 管理控制台</p>
         <label for="username">用户名</label
         ><input
           id="username"
@@ -223,9 +287,14 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
     ></button>
     <aside id="navigation" class="sidebar">
       <a class="brand" href="#overview" @click.prevent="switchTab('overview')"
-        ><span class="brand-mark">C</span
+        ><img
+          v-if="projectInfo?.logo_url"
+          class="brand-logo"
+          :src="projectInfo.logo_url"
+          alt="项目 Logo"
+        /><span v-else class="brand-mark">C</span
         ><span class="brand-text"
-          >COLLECTOR<small>工业数据与能源控制</small></span
+          >{{ brandTitle }}<small>{{ brandSubtitle }}</small></span
         ></a
       >
       <div class="workspace-label">
@@ -236,7 +305,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         <template v-for="group in ['工作空间', '配置管理']" :key="group"
           ><div class="nav-group">{{ group }}</div>
           <button
-            v-for="page in pages.filter((p) => p.group === group)"
+            v-for="page in visiblePages.filter((p) => p.group === group)"
             :key="page.id"
             class="nav-item"
             :class="{ selected: tab === page.id }"
@@ -303,7 +372,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         </div>
       </header>
       <main id="main-content" class="main-content">
-        <div class="page-heading">
+        <div v-if="tab !== 'monitor'" class="page-heading">
           <div>
             <div class="eyebrow">COLLECTOR / {{ tab.toUpperCase() }}</div>
             <h1>{{ active.label }}</h1>
@@ -311,7 +380,14 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           </div>
           <span class="page-tag">工作控制台</span>
         </div>
-        <component :is="components[tab]" v-on="tab === 'overview' ? { navigate: switchTab } : {}" />
+        <p v-if="!allowed(tab)" class="error-banner" role="alert">
+          此功能需要管理员权限，请选择其他功能或使用管理员账号登录。
+        </p>
+        <component
+          v-else
+          :is="components[tab]"
+          v-on="tab === 'overview' ? { navigate: switchTab } : {}"
+        />
       </main>
       <footer class="app-footer">
         <span>COLLECTOR <span class="muted">/ 工业数据与能源控制</span></span
