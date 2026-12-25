@@ -159,7 +159,7 @@ defineExpose({ send, sendPSet, refresh })
         未配置关口电表：防逆流、一次调频、需量控制不可用，并网点数据失效也不会触发安全清零。
       </p>
       <p v-if="!status.auto_permitted" class="note warn">
-        自动控制被阻碍：{{ status.auto_blockers.join('；') || '未知' }}
+        接入检查未通过，不能切到自动或投入 AGC/AVC：{{ status.auto_blockers.join('；') || '未知' }}
       </p>
     </section>
 

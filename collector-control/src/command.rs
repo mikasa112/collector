@@ -372,6 +372,31 @@ pub fn check_permission(
     }
 }
 
+/// 接入检查未通过（`auto_blockers` 非空）时拒绝进入自动闭环：切到自动模式、投入 AGC/AVC。
+/// 退出方向（切回手动、退出 AGC/AVC）始终允许。已在自动闭环中时不强制退出，由运维处理。
+pub fn check_auto_permitted(
+    point: WritePoint,
+    value: f64,
+    state: &StationState,
+) -> Result<(), String> {
+    let entering = match point {
+        WritePoint::Mode => value == 1.0,
+        WritePoint::AgcEnable | WritePoint::AvcEnable => value != 0.0,
+        _ => false,
+    };
+    if entering && !state.auto_permitted {
+        let why = state.auto_blockers.first().map_or("未知", String::as_str);
+        let more = state.auto_blockers.len().saturating_sub(1);
+        let tail = if more > 0 {
+            format!(" 等 {} 项", more + 1)
+        } else {
+            String::new()
+        };
+        return Err(format!("接入检查未通过，不能进入自动控制：{why}{tail}"));
+    }
+    Ok(())
+}
+
 /// 执行前再查一次与来源无关的状态条件：准入通过之后、执行之前状态可能已变化。
 pub fn check_state(point: WritePoint, state: &StationState) -> Result<(), String> {
     let c = &state.control;
@@ -458,6 +483,8 @@ impl AdmissionPolicy for EmuAdmission {
         check_value(point, value, &state)
             .map_err(|e| CommandError::Invalid(format!("{}: {e}", point.key())))?;
         check_grid_meter(point, value, &state)
+            .map_err(|e| CommandError::Rejected(format!("{}: {e}", point.key())))?;
+        check_auto_permitted(point, value, &state)
             .map_err(|e| CommandError::Rejected(format!("{}: {e}", point.key())))?;
         check_permission(point, origin, &state)
             .map_err(|e| CommandError::Rejected(format!("{}: {e}", point.key())))?;

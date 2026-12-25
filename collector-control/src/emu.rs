@@ -374,7 +374,7 @@ impl EmuTable {
         );
         t.add(
             2108,
-            MonitorKind::Yx,
+            MonitorKind::Yc,
             "config.version",
             "控制配置版本",
             None,
@@ -849,7 +849,7 @@ impl EmuTable {
         // 2301–2305 命令结果
         self.add(
             2301,
-            MonitorKind::Yx,
+            MonitorKind::Yc,
             "cmd.last_id",
             "最近命令编号",
             None,
@@ -858,7 +858,7 @@ impl EmuTable {
         );
         self.add(
             2302,
-            MonitorKind::Yx,
+            MonitorKind::Yc,
             "cmd.last_point",
             "最近命令点号",
             None,

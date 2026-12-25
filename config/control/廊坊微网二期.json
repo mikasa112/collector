@@ -13,9 +13,9 @@
       "device": "pcs",
       "capabilities": { "p_ctrl": true, "q_ctrl": true, "charge": true, "discharge": true, "start_stop": true },
       "points": {
-        "p_actual": "pcsActivePowerOut",
+        "p_actual": { "key": "pcsActivePowerOut", "sign": -1 },
         "q_actual": "pcsReactivePowerOut",
-        "p_set": "constPwrActivePwrExp3P3W",
+        "p_set": { "key": "constPwrActivePwrExp3P3W", "sign": -1 },
         "q_set": "constPwrReactivePwrExp3P3W",
         "p_max_dis": "bmsAllowDischargePwr",
         "p_max_chg": "bmsAllowChargingPwr",
@@ -31,7 +31,7 @@
       },
       "p_rated_kw": 125.0,
       "s_rated_kva": 138.0,
-      "sign_confirmed": false,
+      "sign_confirmed": true,
       "battery_data": "none"
     }
   ]

@@ -25,7 +25,10 @@ use tokio::sync::{Mutex, mpsc, watch};
 use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
-use crate::command::{EmuAdmission, Write, WritePoint, check_grid_meter, check_state, check_value};
+use crate::command::{
+    EmuAdmission, Write, WritePoint, check_auto_permitted, check_grid_meter, check_state,
+    check_value,
+};
 use crate::config::{ConfigError, ControlConfig, EMU_DEVICE_ID, ExitAction};
 use crate::controller::{Controller, Dispatch, DispatchResult};
 use crate::emu::{EmuTable, MonitorPoint};
@@ -391,6 +394,7 @@ impl Instance {
         let id = shared.next_cmd();
         let check = check_value(wp, value, station)
             .and_then(|_| check_grid_meter(wp, value, station))
+            .and_then(|_| check_auto_permitted(wp, value, station))
             .and_then(|_| check_state(wp, station))
             .and_then(|_| wp.unsupported_reason().map_or(Ok(()), |r| Err(r.into())));
         if let Err(why) = check {

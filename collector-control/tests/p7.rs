@@ -420,3 +420,66 @@ fn battery_data_none_conflicts_with_soc_or_bms() {
         .is_err()
     );
 }
+
+/// 接入检查未通过时：拒绝切到自动、投入 AGC/AVC；退出方向与其他写入不受影响。
+#[test]
+fn admission_blocks_entering_auto_while_blockers_exist() {
+    use collector_control::command::{EmuAdmission, check_auto_permitted};
+    use collector_core::command::{AdmissionPolicy, Command, CommandError, Origin};
+    use collector_core::core::point::{DownDataPoint, Val};
+
+    let mut r = Rig::new(config_with(
+        vec![unit_without_battery("u1", "d1", None)],
+        json!({}),
+    ));
+    r.sim.unit("d1", 0.0, true);
+    let (mut st, _) = r.step(0);
+    assert!(!st.auto_permitted);
+    st.control.ready = true;
+
+    for (p, v) in [
+        (WritePoint::Mode, 1.0),
+        (WritePoint::AgcEnable, 1.0),
+        (WritePoint::AvcEnable, 1.0),
+    ] {
+        let err = check_auto_permitted(p, v, &st).unwrap_err();
+        assert!(
+            err.contains("接入检查未通过") && err.contains("u1"),
+            "{err}"
+        );
+    }
+    for (p, v) in [
+        (WritePoint::Mode, 0.0),
+        (WritePoint::AgcEnable, 0.0),
+        (WritePoint::AvcEnable, 0.0),
+        (WritePoint::PSet, 50.0),
+        (WritePoint::RunCmd, 1.0),
+    ] {
+        assert!(check_auto_permitted(p, v, &st).is_ok(), "{p:?}={v}");
+    }
+
+    // 经命令入口：拒绝并给出原因。
+    let (_tx, rx) = tokio::sync::watch::channel(std::sync::Arc::new(st.clone()));
+    let policy = EmuAdmission::new(rx);
+    let cmd = Command {
+        device: "emu".into(),
+        point: DownDataPoint::by_id(4101, Val::F64(1.0)),
+    };
+    match policy.check(Origin::Api, &cmd) {
+        Err(CommandError::Rejected(msg)) => assert!(msg.contains("接入检查未通过"), "{msg}"),
+        other => panic!("应拒绝: {other:?}"),
+    }
+
+    // 声明无电池数据后不再阻碍。
+    let mut r = Rig::new(config_with(
+        vec![unit_without_battery("u1", "d1", Some("none"))],
+        json!({}),
+    ));
+    r.sim.unit("d1", 0.0, true);
+    let (st, _) = r.step(0);
+    assert!(
+        check_auto_permitted(WritePoint::Mode, 1.0, &st).is_ok(),
+        "{:?}",
+        st.auto_blockers
+    );
+}
