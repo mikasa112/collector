@@ -262,18 +262,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.panel {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 16px 20px 40px;
-}
-
 h2 {
-  font-size: 16px;
+  font-size: 14px;
+  font-weight: 600;
   margin: 0;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  font-family: ui-monospace, Consolas, monospace;
 }
 
 input,
@@ -297,16 +290,19 @@ textarea {
 }
 
 .empty {
+  display: grid;
+  place-items: center;
+  min-height: 420px;
+  margin: 0;
   color: var(--text-dim);
   text-align: center;
-  padding: 12px 0;
 }
 
 .editor-layout {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .tree-pane {
@@ -350,7 +346,6 @@ textarea {
 .tree li.active {
   background: var(--accent-dim);
   color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .tree li.dir {

@@ -243,11 +243,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.panel {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 16px 20px 40px;
-}
 
 .card {
   border: 1px solid var(--border);
@@ -266,10 +261,8 @@ onMounted(() => {
 
 h2 {
   font-size: 16px;
+  font-weight: 600;
   margin: 0;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
 
 .hint {
@@ -321,7 +314,7 @@ td {
   text-align: left;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 thead th {
@@ -333,10 +326,12 @@ tbody tr:not(.edit-row):hover {
   background: var(--accent-dim);
 }
 
-.ops {
-  display: flex;
-  gap: 6px;
+td.ops {
   white-space: nowrap;
+  text-align: right;
+}
+td.ops .btn + .btn {
+  margin-left: 6px;
 }
 
 .badge {

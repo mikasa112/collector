@@ -69,6 +69,18 @@ async function save(): Promise<boolean> {
   }
 }
 
+/** 时段条：把 HH:MM 换算成一天中的百分比，非法输入不画。 */
+function minutes(t: string) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(t.trim())
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN
+}
+const bars = computed(() =>
+  tariff.value.periods.flatMap((p) => {
+    const a = minutes(p.start), b = minutes(p.end)
+    if (!(a >= 0 && b > a && b <= 1440)) return []
+    return [{ left: (a / 1440) * 100, width: ((b - a) / 1440) * 100, type: p.period_type, label: TYPES.find((t) => t.value === p.period_type)?.label ?? '' }]
+  }),
+)
 const dirty = computed(() => JSON.stringify(tariff.value) !== original.value)
 useEditorGuard({ dirty, busy: saving, save })
 
@@ -83,6 +95,13 @@ defineExpose({ tariff, save, addPeriod, removePeriod, dirty, load })
       <button class="btn" type="button" :disabled="loading || saving" @click="load">重新读取</button>
     </div>
     <p class="hint">削峰填谷按时段类型充放电：尖、峰放电，谷充电，平待机。时段须从 00:00 首尾相接到 24:00，边界为 15 分钟的整数倍，跨零点请拆成两段。</p>
+    <div class="timeline" aria-hidden="true">
+      <div class="track">
+        <span v-for="(b, i) in bars" :key="i" :class="b.type" :style="{ left: b.left + '%', width: b.width + '%' }">{{ b.width > 4 ? b.label : '' }}</span>
+      </div>
+      <div class="ticks"><span v-for="h in [0, 6, 12, 18, 24]" :key="h" :style="{ left: (h / 24) * 100 + '%' }">{{ String(h).padStart(2, '0') }}:00</span></div>
+      <div class="legend"><span v-for="t in TYPES" :key="t.value" :class="t.value">{{ t.label }}</span></div>
+    </div>
     <fieldset class="body" :disabled="!isAdmin() || saving">
       <table>
         <thead><tr><th>开始</th><th>结束</th><th>类型</th><th></th></tr></thead>
@@ -91,11 +110,12 @@ defineExpose({ tariff, save, addPeriod, removePeriod, dirty, load })
             <td><input v-model="p.start" class="mono" placeholder="HH:MM" aria-label="开始时间" /></td>
             <td><input v-model="p.end" class="mono" placeholder="HH:MM" aria-label="结束时间" /></td>
             <td>
+              <span class="swatch" :class="p.period_type"></span>
               <select v-model="p.period_type" aria-label="时段类型">
                 <option v-for="t in TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
               </select>
             </td>
-            <td><button class="btn btn-danger" type="button" @click="removePeriod(i)">删除</button></td>
+            <td class="ops"><button class="btn btn-danger btn-sm" type="button" @click="removePeriod(i)">删除</button></td>
           </tr>
           <tr v-if="!tariff.periods.length"><td colspan="4" class="dim">尚未配置时段，削峰填谷不会动作</td></tr>
         </tbody>
@@ -122,11 +142,24 @@ defineExpose({ tariff, save, addPeriod, removePeriod, dirty, load })
 <style scoped>
 .card { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; background: var(--bg-alt); }
 .card-header { display: flex; align-items: center; justify-content: space-between; }
-h2 { font-size: 15px; margin: 0 0 10px; color: var(--accent); }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
 h3 { font-size: 13px; margin: 16px 0 8px; color: var(--text-dim); }
 .body { border: 0; padding: 0; margin: 0; }
-table { border-collapse: collapse; margin-bottom: 8px; }
-th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+table { border-collapse: collapse; margin-bottom: 12px; width: 100%; max-width: 640px; }
+td.ops { text-align: right; }
+.btn-sm { min-height: 30px; padding: 4px 12px; font-size: 13px; }
+.timeline { margin: 6px 0 22px; max-width: 900px; }
+.track { position: relative; height: 30px; border-radius: 6px; background: #ffffff08; overflow: hidden; }
+.track span { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #0b111b; border-right: 1px solid #0b111b; }
+.ticks { position: relative; height: 18px; margin-top: 4px; font-size: 11px; color: var(--text-dim); }
+.ticks span { position: absolute; transform: translateX(-50%); }
+.ticks span:first-child { transform: none; }
+.ticks span:last-child { transform: translateX(-100%); }
+.legend { display: flex; gap: 14px; margin-top: 6px; font-size: 12px; color: var(--text-dim); }
+.legend span:before, .swatch { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.sharp { --c: #ff8295; } .peak { --c: #f3c66f; } .flat { --c: #7fa3c8; } .valley { --c: #38d5c5; }
+.track span, .legend span:before, .swatch { background: var(--c); }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 input, select { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); width: 90px; }
 .prices { display: flex; gap: 12px; flex-wrap: wrap; }
 .prices label { display: flex; align-items: center; gap: 6px; }

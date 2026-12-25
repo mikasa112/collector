@@ -115,100 +115,130 @@ defineExpose({ send, sendPSet, refresh })
 </script>
 
 <template>
-  <section class="card">
-    <div class="card-header">
-      <h2>站状态</h2>
-      <span class="dim">每 {{ POLL_MS / 1000 }} 秒刷新</span>
-    </div>
-    <p v-if="loadError" class="error">{{ loadError }}</p>
-    <template v-if="status">
-      <ul v-if="alarms.length" class="alarms" role="alert">
-        <li v-for="a in alarms" :key="a">{{ a }}</li>
-      </ul>
+  <p v-if="loadError" class="error-banner" role="alert">{{ loadError }}</p>
+  <template v-if="status">
+    <ul v-if="alarms.length" class="alarms" role="alert">
+      <li v-for="a in alarms" :key="a">{{ a }}</li>
+    </ul>
 
-      <div class="grid">
-        <div class="kv"><span>控制权</span><b>{{ status.authority ? '远程' : '就地' }}</b></div>
-        <div class="kv"><span>控制模式</span><b>{{ status.mode ? '自动' : '手动' }}</b></div>
-        <div class="kv"><span>运行状态</span><b>{{ RUN[status.run_state] ?? status.run_state }}</b></div>
-        <div class="kv"><span>并离网</span><b>{{ gridMode }}</b></div>
-        <div class="kv"><span>规划来源</span><b>{{ status.mode ? planSource : '—' }}</b></div>
-        <div class="kv"><span>站有功目标</span><b>{{ fmt(status.target_p, 'kW') }}</b></div>
-        <div class="kv"><span>站实际有功</span><b>{{ fmt(status.station_p, 'kW') }}</b></div>
-        <div class="kv"><span>站实际无功</span><b>{{ fmt(status.station_q, 'kvar') }}</b></div>
-        <div class="kv"><span>SOC</span><b>{{ fmt(status.soc, '%') }}</b></div>
-        <div class="kv"><span>SOC 区间</span><b>{{ status.soc_min }}–{{ status.soc_max }} %</b></div>
-        <div class="kv"><span>自动待机</span><b>{{ status.standby_enable ? `开（${status.standby_units} 台）` : '关' }}</b></div>
-        <div class="kv"><span>并离网切换</span><b>{{ SWITCH[status.grid_switch_state] }}</b></div>
-        <div class="kv wide"><span>最近命令</span><b>{{ lastCommand }}</b></div>
+    <section class="card">
+      <div class="card-header">
+        <h2>站状态</h2>
+        <span class="dim">每 {{ POLL_MS / 1000 }} 秒刷新</span>
+      </div>
+      <div class="kv-groups">
+        <div class="kv-group">
+          <div class="kv"><span>运行状态</span><b>{{ RUN[status.run_state] ?? status.run_state }}</b></div>
+          <div class="kv"><span>控制权</span><b>{{ status.authority ? '远程' : '就地' }}</b></div>
+          <div class="kv"><span>控制模式</span><b>{{ status.mode ? '自动' : '手动' }}</b></div>
+          <div class="kv"><span>规划来源</span><b>{{ status.mode ? planSource : '—' }}</b></div>
+        </div>
+        <div class="kv-group">
+          <div class="kv"><span>站有功目标</span><b>{{ fmt(status.target_p, 'kW') }}</b></div>
+          <div class="kv"><span>站实际有功</span><b class="num">{{ fmt(status.station_p, 'kW') }}</b></div>
+          <div class="kv"><span>站实际无功</span><b class="num">{{ fmt(status.station_q, 'kvar') }}</b></div>
+          <div class="kv"><span>SOC / 区间</span><b>{{ fmt(status.soc, '%') }} <small class="dim">{{ status.soc_min }}–{{ status.soc_max }} %</small></b></div>
+        </div>
+        <div class="kv-group">
+          <div class="kv"><span>并离网</span><b>{{ gridMode }}</b></div>
+          <div class="kv"><span>并离网切换</span><b>{{ SWITCH[status.grid_switch_state] }}</b></div>
+          <div class="kv"><span>自动待机</span><b>{{ status.standby_enable ? `开（${status.standby_units} 台）` : '关' }}</b></div>
+          <div class="kv"><span>最近命令</span><b class="cmd" :title="lastCommand">{{ lastCommand }}</b></div>
+        </div>
       </div>
 
-      <p v-if="!status.has_grid_meter" class="hint">
+      <p v-if="!status.has_grid_meter" class="note">
         未配置关口电表：防逆流、一次调频、需量控制不可用，并网点数据失效也不会触发安全清零。
       </p>
-      <p v-if="!status.auto_permitted" class="hint">
+      <p v-if="!status.auto_permitted" class="note warn">
         自动控制被阻碍：{{ status.auto_blockers.join('；') || '未知' }}
       </p>
+    </section>
 
-      <table>
-        <thead>
-          <tr><th>单元</th><th>状态</th><th>有功</th><th>分配</th><th>无功</th><th>SOC</th><th>运行</th><th>并离网</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="u in status.units" :key="u.id">
-            <td class="mono">{{ u.id }}</td>
-            <td :class="{ bad: u.health !== 0 }" :title="u.reason ?? ''">{{ HEALTH[u.health] ?? u.health }}</td>
-            <td>{{ fmt(u.p) }}</td>
-            <td>{{ fmt(u.p_alloc) }}</td>
-            <td>{{ fmt(u.q) }}</td>
-            <td>{{ fmt(u.soc) }}</td>
-            <td>{{ u.running === null ? '—' : u.running ? '是' : '否' }}</td>
-            <td>{{ u.off_grid === null ? '—' : u.off_grid ? '离网' : '并网' }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </template>
-  </section>
+    <section class="card">
+      <div class="card-header">
+        <h2>控制单元</h2>
+        <span class="dim">{{ status.units.filter((u) => u.health === 0).length }} / {{ status.units.length }} 在线</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th>单元</th><th>状态</th><th class="r">有功 kW</th><th class="r">分配 kW</th><th class="r">无功 kvar</th><th class="r">SOC %</th><th>运行</th><th>并离网</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="u in status.units" :key="u.id">
+              <td class="mono">{{ u.id }}</td>
+              <td :title="u.reason ?? ''"><span class="health" :class="`h${u.health}`">{{ HEALTH[u.health] ?? u.health }}</span></td>
+              <td class="r num">{{ fmt(u.p) }}</td>
+              <td class="r num">{{ fmt(u.p_alloc) }}</td>
+              <td class="r num">{{ fmt(u.q) }}</td>
+              <td class="r num">{{ fmt(u.soc) }}</td>
+              <td>{{ u.running === null ? '—' : u.running ? '是' : '否' }}</td>
+              <td>{{ u.off_grid === null ? '—' : u.off_grid ? '离网' : '并网' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </template>
 
   <section v-if="status && isAdmin()" class="card">
     <h2>操作</h2>
     <p class="hint">操作与北向、Lua 共用同一套权限规则（例如远程控制权下本地不能写有功给定）。“已接受”只表示进入执行，结果看上方“最近命令”。</p>
     <fieldset class="ops" :disabled="busy">
-      <div class="row">
-        <span class="label">运行</span>
-        <button class="btn btn-primary" type="button" @click="send(5001, 1, '启动')">启动</button>
-        <button class="btn btn-danger" type="button" @click="send(5001, 0, '停机', true)">停机</button>
-        <button class="btn" type="button" @click="send(5002, 1, '故障复归')">故障复归</button>
-        <button class="btn btn-danger" type="button" @click="send(5003, 1, '急停', true)">急停</button>
+      <div class="op-group">
+        <h3>运行</h3>
+        <div class="row">
+          <button class="btn btn-primary" type="button" @click="send(5001, 1, '启动')">启动</button>
+          <button class="btn" type="button" @click="send(5001, 0, '停机', true)">停机</button>
+          <button class="btn" type="button" @click="send(5002, 1, '故障复归')">故障复归</button>
+          <button class="btn btn-danger estop" type="button" @click="send(5003, 1, '急停', true)">急停</button>
+        </div>
       </div>
-      <div class="row">
-        <span class="label">控制</span>
-        <button class="btn" :class="{ active: status.authority === 0 }" type="button" @click="send(4001, 0, '切到就地')">就地</button>
-        <button class="btn" :class="{ active: status.authority === 1 }" type="button" @click="send(4001, 1, '切到远程', true)">远程</button>
-        <button class="btn" :class="{ active: status.mode === 0 }" type="button" @click="send(4101, 0, '切到手动')">手动</button>
-        <button class="btn" :class="{ active: status.mode === 1 }" type="button" @click="send(4101, 1, '切到自动')">自动</button>
-        <select :value="status.auto_strategy" aria-label="自动策略" @change="send(4102, Number(($event.target as HTMLSelectElement).value), '设置自动策略')">
-          <option v-for="s in STRATEGIES" :key="s.value" :value="s.value" :disabled="s.value === 3 && !status.has_grid_meter">{{ s.label }}{{ s.value === 3 && !status.has_grid_meter ? '（需关口电表）' : '' }}</option>
-        </select>
+      <div class="op-group">
+        <h3>控制权与模式</h3>
+        <div class="row">
+          <div class="segmented" role="group" aria-label="控制权">
+            <button class="btn" :class="{ active: status.authority === 0 }" type="button" @click="send(4001, 0, '切到就地')">就地</button>
+            <button class="btn" :class="{ active: status.authority === 1 }" type="button" @click="send(4001, 1, '切到远程', true)">远程</button>
+          </div>
+          <div class="segmented" role="group" aria-label="控制模式">
+            <button class="btn" :class="{ active: status.mode === 0 }" type="button" @click="send(4101, 0, '切到手动')">手动</button>
+            <button class="btn" :class="{ active: status.mode === 1 }" type="button" @click="send(4101, 1, '切到自动')">自动</button>
+          </div>
+          <select :value="status.auto_strategy" aria-label="自动策略" @change="send(4102, Number(($event.target as HTMLSelectElement).value), '设置自动策略')">
+            <option v-for="s in STRATEGIES" :key="s.value" :value="s.value" :disabled="s.value === 3 && !status.has_grid_meter">{{ s.label }}{{ s.value === 3 && !status.has_grid_meter ? '（需关口电表）' : '' }}</option>
+          </select>
+        </div>
       </div>
-      <form class="row" @submit.prevent="sendPSet">
-        <span class="label">有功给定</span>
-        <input v-model.number="pSet" type="number" step="any" :placeholder="`当前 ${status.p_set} kW`" :disabled="status.mode === 1" />
-        <span class="dim">kW，放电为正，范围 ±{{ status.rated_p_kw }}</span>
-        <button class="btn btn-primary" type="submit" :disabled="status.mode === 1">下发</button>
+      <form class="op-group" @submit.prevent="sendPSet">
+        <h3>有功给定</h3>
+        <div class="row">
+          <div class="input-unit">
+            <input v-model.number="pSet" type="number" step="any" :placeholder="`当前 ${status.p_set}`" :disabled="status.mode === 1" />
+            <span>kW</span>
+          </div>
+          <button class="btn btn-primary" type="submit" :disabled="status.mode === 1">下发</button>
+        </div>
+        <p class="dim">放电为正，范围 ±{{ status.rated_p_kw }} kW{{ status.mode === 1 ? '；自动模式下不可手动给定' : '' }}</p>
       </form>
-      <div class="row">
-        <span class="label">功能</span>
-        <button class="btn" :class="{ active: status.antireflux_enable }" type="button" :disabled="!status.has_grid_meter && !status.antireflux_enable" :title="status.has_grid_meter ? '' : '未配置关口电表'" @click="send(5101, status.antireflux_enable ? 0 : 1, status.antireflux_enable ? '退出防逆流' : '投入防逆流')">防逆流</button>
-        <button class="btn" :class="{ active: status.pfr_enable }" type="button" :disabled="!status.has_grid_meter && !status.pfr_enable" :title="status.has_grid_meter ? '' : '未配置关口电表'" @click="send(5102, status.pfr_enable ? 0 : 1, status.pfr_enable ? '退出一次调频' : '投入一次调频')">一次调频</button>
-        <button class="btn" :class="{ active: status.agc_enable }" type="button" @click="send(5103, status.agc_enable ? 0 : 1, status.agc_enable ? '退出 AGC' : '投入 AGC')">AGC</button>
-        <button class="btn" :class="{ active: status.avc_enable }" type="button" @click="send(5104, status.avc_enable ? 0 : 1, status.avc_enable ? '退出 AVC' : '投入 AVC')">AVC</button>
-        <button class="btn" :class="{ active: status.standby_enable }" type="button" @click="send(4020, status.standby_enable ? 0 : 1, status.standby_enable ? '关闭自动待机' : '开启自动待机')">自动待机</button>
+      <div class="op-group">
+        <h3>功能投退</h3>
+        <div class="row">
+          <button class="btn toggle" :class="{ active: status.antireflux_enable }" type="button" :disabled="!status.has_grid_meter && !status.antireflux_enable" :title="status.has_grid_meter ? '' : '未配置关口电表'" @click="send(5101, status.antireflux_enable ? 0 : 1, status.antireflux_enable ? '退出防逆流' : '投入防逆流')">防逆流</button>
+          <button class="btn toggle" :class="{ active: status.pfr_enable }" type="button" :disabled="!status.has_grid_meter && !status.pfr_enable" :title="status.has_grid_meter ? '' : '未配置关口电表'" @click="send(5102, status.pfr_enable ? 0 : 1, status.pfr_enable ? '退出一次调频' : '投入一次调频')">一次调频</button>
+          <button class="btn toggle" :class="{ active: status.agc_enable }" type="button" @click="send(5103, status.agc_enable ? 0 : 1, status.agc_enable ? '退出 AGC' : '投入 AGC')">AGC</button>
+          <button class="btn toggle" :class="{ active: status.avc_enable }" type="button" @click="send(5104, status.avc_enable ? 0 : 1, status.avc_enable ? '退出 AVC' : '投入 AVC')">AVC</button>
+          <button class="btn toggle" :class="{ active: status.standby_enable }" type="button" @click="send(4020, status.standby_enable ? 0 : 1, status.standby_enable ? '关闭自动待机' : '开启自动待机')">自动待机</button>
+        </div>
       </div>
-      <div class="row">
-        <span class="label">系统</span>
-        <button class="btn" type="button" @click="send(5005, 0, '切换到并网', true)">并网</button>
-        <button class="btn" type="button" @click="send(5005, 1, '切换到离网', true)">离网</button>
-        <button class="btn btn-danger" type="button" @click="send(5004, 1, 'EMU 重启（重新加载控制配置）', true)">EMU 重启</button>
+      <div class="op-group">
+        <h3>系统</h3>
+        <div class="row">
+          <button class="btn" type="button" @click="send(5005, 0, '切换到并网', true)">并网</button>
+          <button class="btn" type="button" @click="send(5005, 1, '切换到离网', true)">离网</button>
+          <button class="btn btn-danger" type="button" @click="send(5004, 1, 'EMU 重启（重新加载控制配置）', true)">EMU 重启</button>
+        </div>
       </div>
     </fieldset>
     <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
@@ -216,23 +246,50 @@ defineExpose({ send, sendPSet, refresh })
 </template>
 
 <style scoped>
-.card { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; background: var(--bg-alt); margin-bottom: 16px; }
-.card-header { display: flex; align-items: center; justify-content: space-between; }
-h2 { font-size: 15px; margin: 0 0 10px; color: var(--accent); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 16px; margin: 10px 0; }
-.kv { display: flex; flex-direction: column; }
+.card { border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; background: var(--bg-alt); margin-bottom: 18px; }
+.card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
+.card-header h2 { margin: 0; }
+h3 { margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--text-dim); }
+.kv-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--border); }
+.kv-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; padding: 14px 16px; background: var(--bg-alt); }
+.kv { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .kv span { font-size: 12px; color: var(--text-dim); }
-.kv.wide { grid-column: 1 / -1; }
-.alarms { margin: 6px 0; padding: 8px 12px 8px 28px; border: 1px solid var(--warn); border-radius: 6px; color: var(--warn); background: rgba(255, 77, 109, 0.08); }
-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-td.bad { color: var(--warn); }
-.ops { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.kv b { font-weight: 500; font-size: 15px; }
+.kv b.cmd { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+.note { margin: 12px 0 0; padding: 8px 12px; border-radius: 6px; background: #ffffff06; color: var(--text-dim); font-size: 13px; }
+.note.warn { color: #f3c66f; background: #f3c66f10; }
+.alarms { margin: 0 0 18px; padding: 10px 14px 10px 32px; border: 1px solid #ff829560; border-radius: 8px; color: var(--warn); background: #ff82950d; font-size: 14px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th.r, td.r { text-align: right; }
+.health { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.health:before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #536780; }
+.health.h0 { color: var(--ok); } .health.h0:before { background: var(--ok); }
+.health.h2 { color: var(--warn); } .health.h2:before { background: var(--warn); }
+.health.h1, .health.h3 { color: var(--text-dim); }
+.ops { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.op-group { margin: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.op-group .dim { margin: 8px 0 0; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.label { width: 64px; color: var(--text-dim); font-size: 12px; }
-input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
-input { width: 120px; }
+.segmented { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; }
+.segmented .btn { min-height: 30px; border-color: transparent; background: transparent; }
+.segmented .btn.active { background: var(--accent-dim); border-color: #38d5c555; }
+.toggle.active:before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.estop { margin-left: auto; font-weight: 600; }
+.input-unit { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-alt); }
+.input-unit input { width: 140px; border: 0; background: transparent; }
+.input-unit span { padding: 0 10px; color: var(--text-dim); font-size: 13px; }
+select { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 .mono { font-family: ui-monospace, monospace; }
 .dim, .hint { color: var(--text-dim); font-size: 12px; }
+.hint { margin: 0 0 14px; }
 .error { color: var(--warn); font-size: 13px; }
+@media (max-width: 1100px) {
+  .kv-groups { grid-template-columns: 1fr; }
+}
+@media (max-width: 800px) {
+  .ops { grid-template-columns: 1fr; }
+}
 </style>

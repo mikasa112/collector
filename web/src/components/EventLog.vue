@@ -74,7 +74,7 @@ defineExpose({ events, kind, minLevel, load, exhausted })
         <tr v-for="e in events" :key="e.id" :class="e.level">
           <td class="mono small">{{ e.at }}</td>
           <td>{{ KIND_NAMES[e.kind] ?? e.kind }}</td>
-          <td>{{ LEVEL_NAMES[e.level] }}</td>
+          <td><span class="level" :class="e.level">{{ LEVEL_NAMES[e.level] }}</span></td>
           <td>{{ e.message }}</td>
         </tr>
         <tr v-if="!events.length && !loading"><td colspan="4" class="dim">暂无事件</td></tr>
@@ -90,12 +90,17 @@ defineExpose({ events, kind, minLevel, load, exhausted })
 .card { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; background: var(--bg-alt); }
 .card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .filters { display: flex; gap: 8px; }
-h2 { font-size: 15px; margin: 0 0 10px; color: var(--accent); }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
 select { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); }
-tr.warn td { color: #ffc94d; }
-tr.alarm td { color: var(--warn); }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.level { display: inline-block; min-width: 40px; padding: 1px 8px; border-radius: 5px; font-size: 12px; text-align: center; color: var(--text-dim); background: #ffffff0a; }
+.level.warn { color: #f3c66f; background: #f3c66f14; }
+.level.alarm { color: var(--warn); background: var(--warn-glow); }
+tr.alarm td:last-child { color: var(--warn); }
+.card-header { margin-bottom: 12px; }
+.card-header h2 { margin: 0; }
+.filters select { min-width: 120px; }
 .more { margin-top: 10px; }
 .mono { font-family: ui-monospace, monospace; }
 .small { font-size: 12px; white-space: nowrap; }

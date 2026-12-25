@@ -226,10 +226,12 @@ defineExpose({ curves, editing, datesText, startEdit, save, payload, setRuleKind
 <style scoped>
 .card { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; background: var(--bg-alt); }
 .card-header { display: flex; align-items: center; justify-content: space-between; }
-.head-ops, .ops, .row, .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-h2 { font-size: 15px; margin: 0 0 10px; color: var(--accent); }
+.head-ops, .ops-inner, .row, .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+td.ops { white-space: nowrap; text-align: right; }
+td.ops .btn + .btn { margin-left: 6px; }
 .form { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; min-width: 460px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > span { font-size: 12px; color: var(--text-dim); }

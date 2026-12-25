@@ -987,11 +987,6 @@ tbody tr:last-child td {
   gap: 12px;
   flex-wrap: wrap;
 }
-.main-content .device-card {
-  padding: 18px;
-  background: #0b111b80;
-  border-radius: 7px;
-}
 .main-content .backups {
   margin-top: 28px;
   overflow: auto;
@@ -1622,4 +1617,9 @@ tbody tr:last-child td {
   .main-content .surface .section-heading {
     flex-wrap: wrap;
   }
+}
+/* 表单控件统一高度，筛选栏里的输入框与下拉框对齐。 */
+.main-content input:not([type='checkbox']):not([type='radio']):not([type='range']),
+.main-content select {
+  min-height: 36px;
 }

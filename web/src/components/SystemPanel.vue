@@ -131,6 +131,23 @@ function loadDeviceList(devicesMap: Record<string, any>) {
   deviceList.value = Object.entries(devicesMap ?? {}).map(([key, dev]) => toDeviceForm(key, dev))
 }
 
+/** 展开编辑的设备（按对象引用，删除或重新加载后自然失效）。 */
+const openDevices = ref(new Set<DeviceForm>())
+function toggleDevice(dev: DeviceForm) {
+  const next = new Set(openDevices.value)
+  if (next.has(dev)) next.delete(dev)
+  else next.add(dev)
+  openDevices.value = next
+}
+function deviceAddress(dev: DeviceForm) {
+  const c = dev.config
+  if (c.com_type === 'ModbusRTU') return `${c.serial_tty || '—'} · ${c.baud_rate || '—'}`
+  if (showsNetwork(c.com_type)) return `${c.ip || '—'}:${c.port || '—'}`
+  if (showsInterface(c.com_type)) return c.interface || '—'
+  return ''
+}
+const comLabel = (v: string) => COM_TYPES.find((t) => t.value === v)?.label ?? (v || '未选择')
+
 function addDevice() {
   let n = deviceList.value.length + 1
   let id = `device_${n}`
@@ -138,7 +155,9 @@ function addDevice() {
     n += 1
     id = `device_${n}`
   }
-  deviceList.value.push(toDeviceForm(id, { id }))
+  const dev = toDeviceForm(id, { id })
+  deviceList.value.push(dev)
+  openDevices.value = new Set([...openDevices.value, deviceList.value.at(-1)!])
 }
 
 async function removeDevice(index: number) {
@@ -422,13 +441,17 @@ onBeforeUnmount(stopPolling)
 
 <template>
   <ServiceStatus />
-  <p v-if="configState" class="hint">配置文件：{{ configState.config_path }}；当前脚本目录：{{ configState.active_script_dir }}。{{ configState.restart_required ? '磁盘配置与启动配置不同，需重启生效。' : '磁盘配置与启动配置一致。' }}</p>
+  <p v-if="configState" class="config-path" :class="{ pending: configState.restart_required }">
+    <span>配置文件 <code>{{ configState.config_path }}</code></span>
+    <span>脚本目录 <code>{{ configState.active_script_dir }}</code></span>
+    <span class="state">{{ configState.restart_required ? '磁盘配置与启动配置不同，需重启生效' : '磁盘配置与启动配置一致' }}</span>
+  </p>
   <div class="panel">
     <fieldset class="operation-group" :disabled="busy" :aria-busy="busy">
     <section class="config">
         <div class="config-header">
           <h2>配置编辑 <span v-if="dirty" class="unsaved">未保存</span></h2>
-          <div class="mode-toggle">
+          <div class="mode-toggle segmented">
             <button class="btn" type="button" :class="{ active: viewMode === 'form' }" @click="switchToForm">表单模式</button>
             <button class="btn" type="button" :class="{ active: viewMode === 'json' }" @click="switchToJson">原始 JSON</button>
           </div>
@@ -535,17 +558,24 @@ onBeforeUnmount(stopPolling)
             </label>
           </div>
 
-          <div class="card">
+          <div class="card devices">
             <div class="config-header">
-              <h3>设备列表</h3>
+              <h3>设备列表 <span class="count">{{ deviceList.length }}</span></h3>
               <button class="btn btn-primary" type="button" @click="addDevice">+ 添加设备</button>
             </div>
 
-            <div v-for="(dev, index) in deviceList" :key="index" class="device-card">
-              <div class="config-header">
-                <span class="device-title">设备 {{ index + 1 }}</span>
-                <button class="btn btn-danger" type="button" @click="removeDevice(index)">删除</button>
+            <div v-for="(dev, index) in deviceList" :key="index" class="device-card" :class="{ open: openDevices.has(dev) }">
+              <div class="device-summary">
+                <button class="device-toggle" type="button" :aria-expanded="openDevices.has(dev)" @click="toggleDevice(dev)">
+                  <span class="caret" aria-hidden="true">›</span>
+                  <span class="device-id mono">{{ dev.id || '未命名' }}</span>
+                  <span class="device-desc">{{ dev.desc || dev.config.type || '—' }}</span>
+                  <span class="device-proto">{{ comLabel(dev.config.com_type) }}</span>
+                  <span class="device-addr mono">{{ deviceAddress(dev) }}</span>
+                </button>
+                <button class="btn btn-danger btn-sm" type="button" @click="removeDevice(index)">删除</button>
               </div>
+              <div v-if="openDevices.has(dev)" class="device-body">
               <div class="grid-2">
                 <label class="field">
                   <span>设备标识</span>
@@ -662,6 +692,7 @@ onBeforeUnmount(stopPolling)
                 <span>备注（可选）</span>
                 <input v-model="dev.config.desc" type="text" />
               </label>
+              </div>
             </div>
 
             <p v-if="deviceList.length === 0" class="empty">暂无设备，点击“添加设备”创建一个</p>
@@ -676,14 +707,15 @@ onBeforeUnmount(stopPolling)
           :disabled="!configLoaded"
         ></textarea>
 
-        <div class="actions">
+        <div class="actions sticky-actions" :class="{ dirty }">
+          <span class="save-state">{{ dirty ? '有未保存的修改' : '配置已保存' }}</span>
           <button class="btn btn-primary" :disabled="configSaving || !configLoaded" @click="saveConfig">{{ configSaving ? '保存中…' : '保存配置' }}</button>
           <button class="btn btn-danger" :disabled="restarting" @click="doRestart">{{ restarting ? '重启中…' : '重启采集服务' }}</button>
         </div>
         <p v-if="restartMessage">{{ restartMessage }}</p>
       </section>
 
-      <section class="backups">
+      <section class="backups card">
         <h2>配置备份</h2>
         <p v-if="backupError" class="error">{{ backupError }}</p>
         <table>
@@ -713,163 +745,213 @@ onBeforeUnmount(stopPolling)
 </template>
 
 <style scoped>
-.panel {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 16px 20px 40px;
-}
-
-h2 {
-  font-size: 16px;
-  margin: 16px 0 8px;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
-
-h3 {
-  font-size: 14px;
-  margin: 0 0 10px;
-  color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-input,
-textarea,
-select {
-  font: inherit;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-}
-
-textarea {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-}
-
-.mono {
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 13px;
-}
-
-.actions {
+.config-path {
   display: flex;
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.error {
-  color: var(--warn);
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0 0 20px;
   font-size: 13px;
-}
-
-.empty {
   color: var(--text-dim);
-  text-align: center;
 }
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
+.config-path code {
+  margin-left: 6px;
+  color: var(--text);
+  font-size: 12px;
 }
-
-th,
-td {
-  text-align: left;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+.config-path .state {
+  color: var(--ok);
 }
-
-thead th {
-  background: var(--bg-alt);
-  border-bottom: 1px solid var(--accent);
+.config-path.pending .state {
+  color: #f3c66f;
 }
-
-tbody tr:hover {
-  background: var(--accent-dim);
-}
-
 .config-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  margin-bottom: 14px;
 }
-
-.mode-toggle {
-  display: flex;
-  gap: 6px;
+.config-header h2,
+.config-header h3 {
+  margin: 0;
 }
-
-.form-view {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.card {
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 14px 16px;
-  background: var(--bg-alt);
-  box-shadow: 0 0 0 1px rgba(0, 212, 255, 0.05);
+  background: var(--bg);
 }
-
+.segmented .btn {
+  min-height: 30px;
+  border-color: transparent;
+  background: transparent;
+}
+.main-content .form-view > .card.devices {
+  grid-column: 1 / -1;
+}
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 16px;
+  gap: 0 16px;
 }
-
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   font-size: 13px;
-  margin-top: 10px;
+  margin-top: 12px;
 }
-
 .field > span {
   color: var(--text-dim);
 }
-
+.field input,
+.field select {
+  width: 100%;
+}
 .checkbox-row {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 13px;
 }
-
 .checkbox-row input {
   width: auto;
   padding: 0;
 }
-
+textarea {
+  width: 100%;
+  min-height: 480px;
+  resize: vertical;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.count {
+  margin-left: 6px;
+  font-weight: 400;
+}
 .device-card {
+  margin-top: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 12px 14px;
-  margin-top: 10px;
   background: var(--bg);
+  transition: border-color 0.15s;
 }
-
-.device-card .field:first-child,
-.device-card .grid-2:first-of-type .field {
-  margin-top: 0;
+.device-card.open {
+  border-color: #38d5c540;
 }
-
-.device-title {
-  font-weight: 600;
-  font-size: 13px;
+.device-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 4px;
+}
+.device-toggle {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 20px minmax(80px, 1fr) minmax(100px, 1.4fr) minmax(110px, 1fr) minmax(140px, 1.2fr);
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+}
+.device-toggle:hover {
+  background: #ffffff06;
+}
+.device-toggle > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.caret {
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+  text-align: center;
+  transition: transform 0.2s;
+}
+.device-card.open .caret {
+  transform: rotate(90deg);
   color: var(--accent);
+}
+.device-id {
+  color: var(--accent);
+}
+.device-desc,
+.device-addr {
+  color: var(--text-dim);
+}
+.device-proto {
+  justify-self: start;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.btn-sm {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.device-body {
+  padding: 4px 18px 18px 44px;
+  border-top: 1px solid var(--border);
+}
+.empty {
+  color: var(--text-dim);
+  text-align: center;
+}
+.sticky-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #111b29f2;
+  backdrop-filter: blur(6px);
+}
+.sticky-actions.dirty {
+  border-color: #f3c66f55;
+}
+.save-state {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.sticky-actions.dirty .save-state {
+  color: #f3c66f;
+}
+.backups h2 {
+  margin-bottom: 14px;
+}
+@media (max-width: 800px) {
+  .device-toggle {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+  .device-desc,
+  .device-addr {
+    display: none;
+  }
+  .device-body {
+    padding: 4px 14px 14px;
+  }
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

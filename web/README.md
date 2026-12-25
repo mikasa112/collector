@@ -38,7 +38,19 @@ config/
 
 登录页包含必填校验、密码显隐和错误反馈。工作空间包含折叠侧栏、移动端抽屉、面包屑、菜单搜索、角色展示和退出登录。
 
-运行总览使用真实接口展示站点指标、状态和最近事件；点位监控支持四遥分类、WebSocket、设备选择、常用收藏、异常筛选、列表/卡片和分页；另外提供站控、电价表、计划曲线、事件中心、字段映射、脚本和系统管理。保留权限检查、危险操作确认、保存冲突检查及未保存退出保护。
+侧栏为两级菜单，每个页面有独立 hash（如 `#tariff`），支持浏览器前进/后退和书签：
+
+| 分组 | 页面 |
+|---|---|
+| — | 运行总览 `overview` |
+| 运行监视 | 点位监控 `monitor`、事件记录 `events`、告警历史 `alarms` |
+| 站级控制 | 状态与操作 `control`、电价时段 `tariff`、计划曲线 `curves`、批量下发 `commands` |
+| 配置管理 | 字段映射 `fields`、脚本管理 `scripts`、设备与服务 `system` |
+| 系统设置 | 项目信息 `project`、网络管理 `network`、用户管理 `users` |
+
+分组展开状态保存在浏览器本地；当前页所在分组始终展开。侧栏折叠后悬停分组图标弹出子菜单。没有权限的子页不显示，子页全部不可见的分组整体隐藏。
+
+运行总览使用真实接口展示站点指标、状态和最近事件；点位监控支持四遥分类、WebSocket、设备选择、常用收藏、异常筛选、列表/卡片和分页；另外提供站控、电价时段、计划曲线、事件记录、字段映射、脚本和设备与服务管理。保留权限检查、危险操作确认、保存冲突检查及未保存退出保护。
 
 ## 四遥监控
 
@@ -83,7 +95,7 @@ config/
 | 点位监控 | `GET /devices`、`GET /devices/{dev}/points`、`/ws/data`、`POST /data/set`；四遥分类、中文/英文、质量筛选、收藏、搜索分页、列表/卡片、遥控执行与遥调设定 |
 | 批量下发 | `POST /data/set`；设备与点位 ID/Key、数字或数组值、逐项接受/拒绝回执；不会自动重试 |
 | 告警历史 | `GET /alarm/list`；设备类型/名称筛选、时间/级别排序、分页、恢复状态 |
-| 运行总览 / 站级控制 / 事件中心 | `GET /control/status`、`GET /control/events`、`GET/PUT /control/tariff`、`GET/POST /control/curves`、`PUT/DELETE /control/curves/{id}`；控制命令复用 `/data/set` |
+| 运行总览 / 站级控制 / 事件记录 | `GET /control/status`、`GET /control/events`、`GET/PUT /control/tariff`、`GET/POST /control/curves`、`PUT/DELETE /control/curves/{id}`；控制命令复用 `/data/set` |
 | 字段映射 | `GET /field_binding/list`、`PUT/DELETE /field_binding`；查看、覆盖与恢复默认。当前没有业务注册字段时为空，站控使用独立配置，不会因修改这里而变化 |
 | 项目信息 | `GET/PUT /project/info`、`GET/POST/DELETE /project/logo`；文字和额定参数、程序版本、Logo 上传删除；同步登录页、侧栏和浏览器标题 |
 | 系统管理 | `GET/PUT /system/config`、`GET /system/config-state`、`GET /system/backups`、`POST /system/backups/{name}/restore`、`POST /system/restart`、`GET /system/status`；独立服务状态面板及重启恢复轮询 |
