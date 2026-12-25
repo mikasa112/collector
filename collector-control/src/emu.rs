@@ -32,7 +32,11 @@ pub enum UnitField {
     /// 1 运行中，0 未运行；未配置运行状态点时为不可用
     Running = 7,
     LinkMeanMs = 8,
+    /// 0 停机 / 1 待机 / 2 充电 / 3 放电 / 4 运行零功率 / 5 故障
+    Work = 9,
     Soh = 10,
+    QMaxCap = 11,
+    QMaxInd = 12,
     /// 0 并网 1 离网；未配置并离网状态点时为不可用
     GridMode = 13,
     /// 当前最高告警等级：0 无，1–3。
@@ -54,7 +58,8 @@ impl UnitField {
             | Self::GridMode
             | Self::Alarm
             | Self::ChgBlocked
-            | Self::DisBlocked => MonitorKind::Yx,
+            | Self::DisBlocked
+            | Self::Work => MonitorKind::Yx,
             Self::P
             | Self::Q
             | Self::Soc
@@ -62,6 +67,8 @@ impl UnitField {
             | Self::PMaxChg
             | Self::LinkMeanMs
             | Self::Soh
+            | Self::QMaxCap
+            | Self::QMaxInd
             | Self::PAlloc
             | Self::QAlloc => MonitorKind::Yc,
         }
@@ -180,6 +187,17 @@ fn f(v: Option<f64>) -> Option<Val> {
     v.map(Val::F64)
 }
 
+/// 总功率因数：绝对值 |P| / S，符号随无功（感性为正、容性为负）；S 为 0 时无效。
+pub fn station_pf(p: Option<f64>, q: Option<f64>) -> Option<f64> {
+    let (p, q) = (p?, q?);
+    let s = p.hypot(q);
+    if s <= 1e-9 {
+        return None;
+    }
+    let pf = p.abs() / s;
+    Some(if q < 0.0 { -pf } else { pf })
+}
+
 fn flag(v: bool) -> Option<Val> {
     Some(Val::U8(v as u8))
 }
@@ -190,6 +208,146 @@ impl EmuTable {
         let zero_f = Val::F64(0.0);
         let zero_u = Val::U32(0);
         let zero_b = Val::U8(0);
+
+        // 1001–1012 站电气量（1013/1014 见下）。
+        type E = fn(&StationState) -> Option<f64>;
+        let elec: [(PointId, &str, &str, Option<&str>, E); 12] = [
+            (1001, "station.freq", "电网频率", Some("Hz"), |s| {
+                s.totals.elec.freq
+            }),
+            (1002, "station.v_ab", "系统线电压AB", Some("V"), |s| {
+                s.totals.elec.v_ab
+            }),
+            (1003, "station.v_bc", "系统线电压BC", Some("V"), |s| {
+                s.totals.elec.v_bc
+            }),
+            (1004, "station.v_ca", "系统线电压CA", Some("V"), |s| {
+                s.totals.elec.v_ca
+            }),
+            (1005, "station.i_a", "系统电流A", Some("A"), |s| {
+                s.totals.elec.i_a
+            }),
+            (1006, "station.i_b", "系统电流B", Some("A"), |s| {
+                s.totals.elec.i_b
+            }),
+            (1007, "station.i_c", "系统电流C", Some("A"), |s| {
+                s.totals.elec.i_c
+            }),
+            (
+                1008,
+                "station.dc_v",
+                "直流电压典型值",
+                Some("V"),
+                |s| s.totals.elec.dc_v,
+            ),
+            (1009, "station.dc_i", "直流总电流", Some("A"), |s| {
+                s.totals.elec.dc_i
+            }),
+            (1010, "station.dc_p", "直流总功率", Some("kW"), |s| {
+                s.totals.elec.dc_p
+            }),
+            (1011, "station.pf", "总功率因数", None, |s| {
+                station_pf(s.totals.p, s.totals.q)
+            }),
+            (1012, "station.s", "总视在功率", Some("kVA"), |s| {
+                Some(s.totals.p?.hypot(s.totals.q?))
+            }),
+        ];
+        // 1101–1104 电量、1203–1204 无功能力、1401–1403 不平衡度。
+        let more: [(PointId, &str, &str, Option<&str>, E); 9] = [
+            (
+                1101,
+                "station.e_chg_day",
+                "累计日充电量",
+                Some("kWh"),
+                |s| s.energy.chg_day,
+            ),
+            (
+                1102,
+                "station.e_dis_day",
+                "累计日放电量",
+                Some("kWh"),
+                |s| s.energy.dis_day,
+            ),
+            (
+                1103,
+                "station.e_chg_total",
+                "系统累计充电量",
+                Some("kWh"),
+                |s| s.energy.chg_total,
+            ),
+            (
+                1104,
+                "station.e_dis_total",
+                "系统累计放电量",
+                Some("kWh"),
+                |s| s.energy.dis_total,
+            ),
+            (
+                1203,
+                "station.q_max_cap",
+                "PCS最大可用容性无功功率",
+                Some("kvar"),
+                |s| s.totals.elec.q_max_cap,
+            ),
+            (
+                1204,
+                "station.q_max_ind",
+                "PCS最大可用感性无功功率",
+                Some("kvar"),
+                |s| s.totals.elec.q_max_ind,
+            ),
+            (
+                1401,
+                "station.grid_v_unbalance",
+                "电网电压不平衡度",
+                Some("%"),
+                |s| s.totals.elec.grid_v_unbalance,
+            ),
+            (
+                1402,
+                "station.out_v_unbalance",
+                "输出电压不平衡度",
+                Some("%"),
+                |s| s.totals.elec.out_v_unbalance,
+            ),
+            (
+                1403,
+                "station.out_i_unbalance",
+                "输出电流不平衡度",
+                Some("%"),
+                |s| s.totals.elec.out_i_unbalance,
+            ),
+        ];
+        for (id, key, name, unit, get) in elec.into_iter().chain(more) {
+            t.add(id, MonitorKind::Yc, key, name, unit, &zero_f, move |s| {
+                f(get(s))
+            });
+        }
+        // 2001–2006 工作状态遥信。
+        type W = fn(&crate::model::WorkFlags) -> bool;
+        let work: [(PointId, &str, &str, W); 6] = [
+            (2001, "status.stopped", "工作状态-停机", |w| w.stopped),
+            (2002, "status.standby", "工作状态-待机", |w| w.standby),
+            (2003, "status.charging", "工作状态-充电运行", |w| {
+                w.charging
+            }),
+            (
+                2004,
+                "status.discharging",
+                "工作状态-放电运行",
+                |w| w.discharging,
+            ),
+            (2005, "status.fault", "工作状态-故障", |w| w.fault),
+            (2006, "status.zero_power", "工作状态-零功率", |w| {
+                w.zero_power
+            }),
+        ];
+        for (id, key, name, get) in work {
+            t.add(id, MonitorKind::Yx, key, name, None, &zero_b, move |s| {
+                s.totals.work.map(|w| Val::U8(get(&w) as u8))
+            });
+        }
 
         t.add(
             1013,
@@ -495,6 +653,22 @@ impl EmuTable {
                 |u| u.soh.map(Val::F64),
             );
             unit_slot(
+                UnitField::QMaxCap,
+                "q_max_cap",
+                name("可用容性无功"),
+                Some("kvar"),
+                &zero_f,
+                |u| u.elec.q_max_cap.map(Val::F64),
+            );
+            unit_slot(
+                UnitField::QMaxInd,
+                "q_max_ind",
+                name("可用感性无功"),
+                Some("kvar"),
+                &zero_f,
+                |u| u.elec.q_max_ind.map(Val::F64),
+            );
+            unit_slot(
                 UnitField::GridMode,
                 "grid_mode",
                 name("并离网状态"),
@@ -541,6 +715,18 @@ impl EmuTable {
                 None,
                 &zero_b,
                 |u| flag(u.dis_blocked),
+            );
+            let (rated, zero_pct) = (unit.p_rated_kw, config.zero_power_pct);
+            t.add(
+                unit_point_id(i, UnitField::Work),
+                UnitField::Work.monitor_kind(),
+                &key("state"),
+                &name("工作状态"),
+                None,
+                &zero_b,
+                move |s| {
+                    crate::input::unit_work(&s.units[i], rated, zero_pct).map(|w| Val::U8(w.code()))
+                },
             );
             t.add(
                 unit_point_id(i, UnitField::LinkMeanMs),

@@ -11,7 +11,10 @@ use collector_core::center::DataCenter;
 use collector_core::core::point::COMM_STATUS_ID;
 
 use crate::config::{BatteryData, Binding, ControlConfig, GridConfig, UnitConfig};
-use crate::model::{BmsState, GridState, Health, LinkStat, StationState, Totals, UnitState};
+use crate::model::{
+    BmsState, GridState, Health, LinkStat, StationElec, StationState, Totals, UnitElec, UnitState,
+    WorkFlags,
+};
 
 /// 滑动平均权重：越大越跟随最近的采集间隔。
 const LINK_EWMA_ALPHA: f64 = 0.2;
@@ -91,7 +94,10 @@ impl Sampler {
             .map(|g| sample_grid(center, g, stale(g.stale_after_ms, &cfg), now));
 
         let weights: Option<Vec<f64>> = cfg.units.iter().map(|u| u.e_rated_kwh).collect();
-        let totals = totals(&units, weights.as_deref());
+        let mut totals = totals(&units, weights.as_deref());
+        totals.elec = station_elec(&units);
+        let rated: Vec<f64> = cfg.units.iter().map(|u| u.p_rated_kw).collect();
+        totals.work = work_flags(&units, &rated, cfg.zero_power_pct);
         let mut blockers = Vec::new();
         for u in &units {
             if !u.sign_confirmed {
@@ -147,6 +153,7 @@ impl Sampler {
             auto_permitted: blockers.is_empty(),
             auto_blockers: blockers,
             links,
+            energy: Default::default(),
             control: Default::default(),
         }
     }
@@ -247,6 +254,9 @@ fn sample_unit(
         dis_blocked: false,
         block_reasons: Vec::new(),
         no_battery_data: unit.battery_data == BatteryData::None,
+        work_class: None,
+        work_mapped: unit.points.work_state.is_some(),
+        elec: UnitElec::default(),
     };
     // 直连 BMS 的数据与单元设备无关，单元离线时也照常读取，供界面查看。
     let external_bms = unit
@@ -346,6 +356,21 @@ fn sample_unit(
         state.health = Health::Faulted;
         state.reason = Some(format!("3 级故障: {}", names.join("、")));
     }
+    // 未映射可充/可放：不限制，按额定功率（能力不允许的方向为 0）。
+    if pts.p_max_dis.is_none() {
+        state.p_max_dis = Some(if unit.capabilities.discharge {
+            unit.p_rated_kw
+        } else {
+            0.0
+        });
+    }
+    if pts.p_max_chg.is_none() {
+        state.p_max_chg = Some(if unit.capabilities.charge {
+            unit.p_rated_kw
+        } else {
+            0.0
+        });
+    }
     if let Some(bms) = state.bms.as_ref().filter(|b| b.available) {
         // 没有单元 SOC 时用 BMS SOC；可充/可放取 PCS 与 BMS 两者中较小的。
         if state.soc.is_none() {
@@ -358,6 +383,42 @@ fn sample_unit(
         };
         state.p_max_chg = min(state.p_max_chg.map(f64::abs), chg);
         state.p_max_dis = min(state.p_max_dis, dis);
+    }
+    if matches!(state.health, Health::Online | Health::Faulted) {
+        // 可选的展示类量：缺失或不可用只影响该量本身，不改变单元健康状态。
+        let opt = |b: &Option<Binding>| {
+            b.as_ref()
+                .and_then(|b| match read(center, &unit.device, b) {
+                    Read::Value(v) => Some(v),
+                    _ => None,
+                })
+        };
+        state.elec = UnitElec {
+            freq: opt(&pts.freq),
+            v_ab: opt(&pts.v_ab),
+            v_bc: opt(&pts.v_bc),
+            v_ca: opt(&pts.v_ca),
+            i_a: opt(&pts.i_a),
+            i_b: opt(&pts.i_b),
+            i_c: opt(&pts.i_c),
+            dc_v: opt(&pts.dc_v),
+            dc_i: opt(&pts.dc_i),
+            dc_p: opt(&pts.dc_p),
+            q_max_cap: opt(&pts.q_max_cap).map(f64::abs),
+            q_max_ind: opt(&pts.q_max_ind).map(f64::abs),
+            grid_v_unbalance: opt(&pts.grid_v_unbalance),
+            out_v_unbalance: opt(&pts.out_v_unbalance),
+            out_i_unbalance: opt(&pts.out_i_unbalance),
+            e_chg_total: opt(&pts.e_chg_total),
+            e_dis_total: opt(&pts.e_dis_total),
+        };
+        if let Some(w) = &pts.work_state {
+            state.work_class = center
+                .read_by_key(&unit.device, &w.key)
+                .filter(|p| !p.quality.is_bad())
+                .and_then(|p| p.value.as_f64().ok())
+                .and_then(|v| w.classify(v));
+        }
     }
     if state.health != Health::Online && state.health != Health::Faulted {
         // 不可信的单元不输出任何数值。
@@ -482,6 +543,122 @@ fn sample_grid(
         state.voltage = None;
     }
     state
+}
+
+/// 单元工作状态：故障优先；否则按 `work_state` 分类，运行中再按实测有功区分充、放、零功率。
+/// 没有配置 `work_state` 时用运行状态点（运行/停机）推断；配置了但原始值未列出时为 None。
+pub fn unit_work(u: &UnitState, rated_kw: f64, zero_pct: f64) -> Option<crate::model::UnitWork> {
+    use crate::config::WorkClass;
+    use crate::model::UnitWork;
+    if u.health == Health::Faulted || u.work_class == Some(WorkClass::Fault) {
+        return Some(UnitWork::Fault);
+    }
+    if u.health != Health::Online {
+        return None;
+    }
+    let class = if u.work_mapped {
+        u.work_class?
+    } else {
+        match u.running? {
+            true => WorkClass::Running,
+            false => WorkClass::Stopped,
+        }
+    };
+    Some(match class {
+        WorkClass::Stopped => UnitWork::Stopped,
+        WorkClass::Standby => UnitWork::Standby,
+        WorkClass::Fault => UnitWork::Fault,
+        WorkClass::Running => {
+            let th = rated_kw * zero_pct / 100.0;
+            match u.p {
+                Some(p) if p > th => UnitWork::Discharging,
+                Some(p) if p < -th => UnitWork::Charging,
+                Some(_) => UnitWork::ZeroPower,
+                None => return None,
+            }
+        }
+    })
+}
+
+/// 2001–2006：统计在线与故障单元，“存在即为 1”；零功率 = 没有任何单元在充放电。
+/// 没有任何单元能给出工作状态时为 None。
+fn work_flags(units: &[UnitState], rated: &[f64], zero_pct: f64) -> Option<WorkFlags> {
+    use crate::model::UnitWork::*;
+    let works: Vec<_> = units
+        .iter()
+        .zip(rated)
+        .filter_map(|(u, r)| unit_work(u, *r, zero_pct))
+        .collect();
+    if works.is_empty() {
+        return None;
+    }
+    let has = |w| works.contains(&w);
+    Some(WorkFlags {
+        stopped: has(Stopped),
+        standby: has(Standby),
+        charging: has(Charging),
+        discharging: has(Discharging),
+        fault: has(Fault),
+        zero_power: !has(Charging) && !has(Discharging),
+    })
+}
+
+/// 站电气量：在线与故障单元参与；频率/线电压平均、电流/直流电流/直流功率求和、
+/// 直流电压中位数、不平衡度取最大；无功能力只统计在线单元并求和。
+fn station_elec(units: &[UnitState]) -> StationElec {
+    let measured: Vec<&UnitElec> = units
+        .iter()
+        .filter(|u| matches!(u.health, Health::Online | Health::Faulted))
+        .map(|u| &u.elec)
+        .collect();
+    let online: Vec<&UnitElec> = units
+        .iter()
+        .filter(|u| u.health == Health::Online)
+        .map(|u| &u.elec)
+        .collect();
+    let vals = |set: &[&UnitElec], f: fn(&UnitElec) -> Option<f64>| -> Vec<f64> {
+        set.iter().filter_map(|e| f(e)).collect()
+    };
+    let avg = |f: fn(&UnitElec) -> Option<f64>| {
+        let v = vals(&measured, f);
+        (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
+    };
+    let max = |f: fn(&UnitElec) -> Option<f64>| vals(&measured, f).into_iter().reduce(f64::max);
+    // 求和：每个被统计的单元都提供才有效。
+    let sum = |set: &[&UnitElec], f: fn(&UnitElec) -> Option<f64>| {
+        let v = vals(set, f);
+        (!set.is_empty() && v.len() == set.len()).then(|| v.iter().sum())
+    };
+    let median = |f: fn(&UnitElec) -> Option<f64>| {
+        let mut v = vals(&measured, f);
+        if v.is_empty() {
+            return None;
+        }
+        v.sort_by(f64::total_cmp);
+        let n = v.len();
+        Some(if n % 2 == 1 {
+            v[n / 2]
+        } else {
+            (v[n / 2 - 1] + v[n / 2]) / 2.0
+        })
+    };
+    StationElec {
+        freq: avg(|e| e.freq),
+        v_ab: avg(|e| e.v_ab),
+        v_bc: avg(|e| e.v_bc),
+        v_ca: avg(|e| e.v_ca),
+        i_a: sum(&measured, |e| e.i_a),
+        i_b: sum(&measured, |e| e.i_b),
+        i_c: sum(&measured, |e| e.i_c),
+        dc_v: median(|e| e.dc_v),
+        dc_i: sum(&measured, |e| e.dc_i),
+        dc_p: sum(&measured, |e| e.dc_p),
+        q_max_cap: sum(&online, |e| e.q_max_cap),
+        q_max_ind: sum(&online, |e| e.q_max_ind),
+        grid_v_unbalance: max(|e| e.grid_v_unbalance),
+        out_v_unbalance: max(|e| e.out_v_unbalance),
+        out_i_unbalance: max(|e| e.out_i_unbalance),
+    }
 }
 
 /// 求和：任一在线单元缺值即为 `None`，避免把部分和当成全站值。

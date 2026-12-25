@@ -66,6 +66,9 @@ pub struct ControlConfig {
     /// 电池侧保护阈值（单体电压、温度）。
     #[serde(default)]
     pub protect: ProtectConfig,
+    /// 运行中单元判为零功率的阈值（% 单元额定有功），用于工作状态的充/放/零功率区分。
+    #[serde(default = "default_zero_power_pct")]
+    pub zero_power_pct: f64,
     pub units: Vec<UnitConfig>,
 }
 
@@ -159,6 +162,9 @@ fn default_event_retention() -> u32 {
 }
 fn default_confirm_tolerance_kw() -> f64 {
     0.5
+}
+fn default_zero_power_pct() -> f64 {
+    1.0
 }
 fn default_soc_min() -> f64 {
     10.0
@@ -415,6 +421,63 @@ pub struct UnitPoints {
     pub grid_mode_cmd: Option<ModeBinding>,
     /// 分级告警/故障点。
     pub alarms: Vec<AlarmBinding>,
+    /// 工作状态（读）：设备原始值到停机/待机/运行/故障的映射，用于 2001–2006 与偏移 9。
+    pub work_state: Option<WorkStateBinding>,
+    /// 交流电气量（读，全部可选）。频率 Hz、线电压 V、相电流 A、直流 V/A/kW（放电为正）。
+    pub freq: Option<Binding>,
+    pub v_ab: Option<Binding>,
+    pub v_bc: Option<Binding>,
+    pub v_ca: Option<Binding>,
+    pub i_a: Option<Binding>,
+    pub i_b: Option<Binding>,
+    pub i_c: Option<Binding>,
+    pub dc_v: Option<Binding>,
+    pub dc_i: Option<Binding>,
+    pub dc_p: Option<Binding>,
+    /// 无功能力（kvar，正幅值）。
+    pub q_max_cap: Option<Binding>,
+    pub q_max_ind: Option<Binding>,
+    /// 不平衡度（%）。
+    pub grid_v_unbalance: Option<Binding>,
+    pub out_v_unbalance: Option<Binding>,
+    pub out_i_unbalance: Option<Binding>,
+    /// 交流侧累计充、放电量计数器（kWh，单调不减）。
+    pub e_chg_total: Option<Binding>,
+    pub e_dis_total: Option<Binding>,
+}
+
+/// 工作状态映射：每类列出设备的原始值。未列出的值视为未知。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkStateBinding {
+    pub key: String,
+    pub stopped: Vec<f64>,
+    pub standby: Vec<f64>,
+    pub running: Vec<f64>,
+    pub fault: Vec<f64>,
+}
+
+/// 设备工作状态分类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkClass {
+    Stopped,
+    Standby,
+    Running,
+    Fault,
+}
+
+impl WorkStateBinding {
+    pub fn classify(&self, raw: f64) -> Option<WorkClass> {
+        [
+            (&self.stopped, WorkClass::Stopped),
+            (&self.standby, WorkClass::Standby),
+            (&self.running, WorkClass::Running),
+            (&self.fault, WorkClass::Fault),
+        ]
+        .into_iter()
+        .find(|(vals, _)| vals.contains(&raw))
+        .map(|(_, c)| c)
+    }
 }
 
 /// 并离网状态/命令点：设备用哪个原始值表示并网、离网。缺省 0 并网、1 离网。
@@ -593,6 +656,9 @@ impl ControlConfig {
         if self.units.is_empty() {
             errors.push("units 不能为空".into());
         }
+        if !(self.zero_power_pct.is_finite() && (0.0..=100.0).contains(&self.zero_power_pct)) {
+            errors.push("zero_power_pct 必须在 0..=100".into());
+        }
         let pr = &self.protect;
         let bad = |v: Option<f64>| v.is_some_and(|v| !v.is_finite());
         if bad(pr.cell_v_min)
@@ -740,8 +806,6 @@ fn check_unit(errors: &mut Vec<String>, ctx: &str, unit: &UnitConfig) {
         ("p_set", &p.p_set, caps.p_ctrl, "p_ctrl"),
         ("q_actual", &p.q_actual, caps.q_ctrl, "q_ctrl"),
         ("q_set", &p.q_set, caps.q_ctrl, "q_ctrl"),
-        ("p_max_dis", &p.p_max_dis, caps.discharge, "discharge"),
-        ("p_max_chg", &p.p_max_chg, caps.charge, "charge"),
         ("run_cmd", &p.run_cmd, caps.start_stop, "start_stop"),
         ("stop_cmd", &p.stop_cmd, caps.start_stop, "start_stop"),
     ];
@@ -771,6 +835,54 @@ fn check_unit(errors: &mut Vec<String>, ctx: &str, unit: &UnitConfig) {
         errors.push(format!(
             "{ctx}: 声明 battery_data 为 none，但配置了 points.soc 或 bms"
         ));
+    }
+    if let Some(w) = &p.work_state {
+        let all: Vec<f64> = [&w.stopped, &w.standby, &w.running, &w.fault]
+            .into_iter()
+            .flatten()
+            .copied()
+            .collect();
+        if w.key.trim().is_empty() {
+            errors.push(format!("{ctx}.points.work_state: key 不能为空"));
+        }
+        if all.is_empty() || all.iter().any(|v| !v.is_finite()) {
+            errors.push(format!(
+                "{ctx}.points.work_state: 至少列出一个状态值，且必须是有限数"
+            ));
+        }
+        let mut seen = all.clone();
+        seen.sort_by(f64::total_cmp);
+        seen.dedup();
+        if seen.len() != all.len() {
+            errors.push(format!(
+                "{ctx}.points.work_state: 同一原始值不能归入多个状态"
+            ));
+        }
+    }
+    for (name, binding) in [
+        ("p_max_dis", &p.p_max_dis),
+        ("p_max_chg", &p.p_max_chg),
+        ("freq", &p.freq),
+        ("v_ab", &p.v_ab),
+        ("v_bc", &p.v_bc),
+        ("v_ca", &p.v_ca),
+        ("i_a", &p.i_a),
+        ("i_b", &p.i_b),
+        ("i_c", &p.i_c),
+        ("dc_v", &p.dc_v),
+        ("dc_i", &p.dc_i),
+        ("dc_p", &p.dc_p),
+        ("q_max_cap", &p.q_max_cap),
+        ("q_max_ind", &p.q_max_ind),
+        ("grid_v_unbalance", &p.grid_v_unbalance),
+        ("out_v_unbalance", &p.out_v_unbalance),
+        ("out_i_unbalance", &p.out_i_unbalance),
+        ("e_chg_total", &p.e_chg_total),
+        ("e_dis_total", &p.e_dis_total),
+    ] {
+        if let Some(b) = binding {
+            check_binding(errors, &format!("{ctx}.points.{name}"), b);
+        }
     }
     for (name, binding) in [
         ("soc", &p.soc),

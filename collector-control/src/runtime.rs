@@ -262,7 +262,15 @@ struct Instance {
     schedule: watch::Receiver<Arc<ScheduleData>>,
     prev: Option<StationState>,
     restart: Option<ControlConfig>,
+    energy: crate::energy::Energy,
+    /// 站内是否有单元映射了电量计数器。
+    has_counters: bool,
+    /// 电量最近一次保存的时间与当时的日期。
+    energy_saved: Option<(Instant, Option<chrono::NaiveDate>)>,
 }
+
+/// 电量正常情况下的最小保存间隔；跨日立即保存。
+const ENERGY_SAVE_INTERVAL: Duration = Duration::from_secs(60);
 
 impl Instance {
     /// 建立实例：恢复参数、注册 `emu` 下行通道，返回初始状态（尚未发布）。
@@ -278,6 +286,13 @@ impl Instance {
                 tracing::warn!("恢复急停锁存：需要故障复归后才能运行");
             }
         }
+        let mut energy = shared.store.load_energy().await?.unwrap_or_default();
+        let ids: Vec<&str> = config.units.iter().map(|u| u.id.as_str()).collect();
+        energy.retain_units(&ids);
+        let has_counters = config
+            .units
+            .iter()
+            .any(|u| u.points.e_chg_total.is_some() || u.points.e_dis_total.is_some());
         let mut schedule = shared.schedule_rx.clone();
         let s = schedule.borrow_and_update().clone();
         controller.set_schedule(s.tariff.clone(), s.curves.clone());
@@ -294,6 +309,7 @@ impl Instance {
         // 启动时只发布状态，不下发：第一个周期才开始控制。
         let mut initial = sampler.sample(shared.center, Instant::now());
         initial.control = controller.state().clone();
+        initial.energy = energy.totals(has_counters);
         shared.center.ingest(EMU_DEVICE_ID, table.render(&initial));
         shared
             .rated_kw
@@ -312,6 +328,9 @@ impl Instance {
                 schedule,
                 prev: Some(initial.clone()),
                 restart: None,
+                energy,
+                has_counters,
+                energy_saved: None,
             },
             initial,
         ))
@@ -363,6 +382,22 @@ impl Instance {
             changed
         });
         station.control.heartbeat = self.controller.bump_heartbeat();
+        if self.has_counters {
+            let today = chrono::Local::now().date_naive();
+            if self.energy.update(&station, today) {
+                let due = match self.energy_saved {
+                    None => true,
+                    Some((at, day)) => {
+                        day != self.energy.day
+                            || now.saturating_duration_since(at) >= ENERGY_SAVE_INTERVAL
+                    }
+                };
+                if due {
+                    self.save_energy(shared, now);
+                }
+            }
+            station.energy = self.energy.totals(true);
+        }
         if let Some(prev) = &self.prev {
             for d in crate::events::diff(prev, &station) {
                 shared.emit(d);
@@ -470,7 +505,24 @@ impl Instance {
     }
 
     /// 停止实例：清零并等待确认；`stop` 时再停机。最后保存参数、释放下行通道。
+    /// 后台保存电量，不阻塞控制周期。
+    fn save_energy(&mut self, shared: &Shared, now: Instant) {
+        self.energy_saved = Some((now, self.energy.day));
+        let store = shared.store.clone();
+        let e = self.energy.clone();
+        tokio::spawn(async move {
+            if let Err(e) = store.save_energy(&e).await {
+                tracing::error!(error = %e, "保存站电量失败");
+            }
+        });
+    }
+
     async fn stop(mut self, shared: &Shared, stop: bool) -> Controller {
+        if self.has_counters
+            && let Err(e) = shared.store.save_energy(&self.energy).await
+        {
+            tracing::error!(error = %e, "停止时保存站电量失败");
+        }
         self.controller.set_ready(false);
         let station = self.sampler.sample(shared.center, Instant::now());
         let zero = self.controller.shutdown_actions(&station, false);

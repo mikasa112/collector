@@ -17,8 +17,6 @@
         "q_actual": "pcsReactivePowerOut",
         "p_set": { "key": "constPwrActivePwrExp3P3W", "sign": -1 },
         "q_set": "constPwrReactivePwrExp3P3W",
-        "p_max_dis": "bmsAllowDischargePwr",
-        "p_max_chg": "bmsAllowChargingPwr",
         "fault": "overallFaultStat",
         "run_state": "operatingStat",
         "run_cmd": "deviceStartup",

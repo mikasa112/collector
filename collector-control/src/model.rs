@@ -61,6 +61,51 @@ pub struct UnitState {
     pub block_reasons: Vec<String>,
     /// 单元声明没有电池数据（`battery_data: none`）。
     pub no_battery_data: bool,
+    /// 工作状态分类（配置了 `work_state` 且值可识别时）。
+    pub work_class: Option<crate::config::WorkClass>,
+    /// 是否配置了 `work_state`。配置了但值无法识别时工作状态为未知，不退回运行状态点。
+    pub work_mapped: bool,
+    /// 交流/直流电气量、无功能力、不平衡度、电量计数器（未映射或不可用为 None）。
+    pub elec: UnitElec,
+}
+
+/// 单元电气量（内部单位，符号见 §2.1）。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UnitElec {
+    pub freq: Option<f64>,
+    pub v_ab: Option<f64>,
+    pub v_bc: Option<f64>,
+    pub v_ca: Option<f64>,
+    pub i_a: Option<f64>,
+    pub i_b: Option<f64>,
+    pub i_c: Option<f64>,
+    pub dc_v: Option<f64>,
+    pub dc_i: Option<f64>,
+    pub dc_p: Option<f64>,
+    pub q_max_cap: Option<f64>,
+    pub q_max_ind: Option<f64>,
+    pub grid_v_unbalance: Option<f64>,
+    pub out_v_unbalance: Option<f64>,
+    pub out_i_unbalance: Option<f64>,
+    pub e_chg_total: Option<f64>,
+    pub e_dis_total: Option<f64>,
+}
+
+/// 单元工作状态（偏移 9）：0 停机 / 1 待机 / 2 充电 / 3 放电 / 4 运行零功率 / 5 故障。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitWork {
+    Stopped = 0,
+    Standby = 1,
+    Charging = 2,
+    Discharging = 3,
+    ZeroPower = 4,
+    Fault = 5,
+}
+
+impl UnitWork {
+    pub fn code(self) -> u8 {
+        self as u8
+    }
 }
 
 /// BMS 上送量（内部单位）。`available = false` 时 BMS 数据不可用，其余字段均为 None。
@@ -142,6 +187,48 @@ pub struct Totals {
     pub soh: Option<f64>,
     pub p_max_dis: Option<f64>,
     pub p_max_chg: Option<f64>,
+    /// 站电气量汇总（1001–1010、1203–1204、1401–1403）。
+    pub elec: StationElec,
+    /// 工作状态遥信 2001–2006；没有可统计的单元时为 None。
+    pub work: Option<WorkFlags>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StationElec {
+    pub freq: Option<f64>,
+    pub v_ab: Option<f64>,
+    pub v_bc: Option<f64>,
+    pub v_ca: Option<f64>,
+    pub i_a: Option<f64>,
+    pub i_b: Option<f64>,
+    pub i_c: Option<f64>,
+    pub dc_v: Option<f64>,
+    pub dc_i: Option<f64>,
+    pub dc_p: Option<f64>,
+    pub q_max_cap: Option<f64>,
+    pub q_max_ind: Option<f64>,
+    pub grid_v_unbalance: Option<f64>,
+    pub out_v_unbalance: Option<f64>,
+    pub out_i_unbalance: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WorkFlags {
+    pub stopped: bool,
+    pub standby: bool,
+    pub charging: bool,
+    pub discharging: bool,
+    pub fault: bool,
+    pub zero_power: bool,
+}
+
+/// 站电量累加器的输出（1101–1104）。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct EnergyTotals {
+    pub chg_day: Option<f64>,
+    pub dis_day: Option<f64>,
+    pub chg_total: Option<f64>,
+    pub dis_total: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -158,6 +245,8 @@ pub struct StationState {
     /// 不允许自动的原因，空表示无阻碍。
     pub auto_blockers: Vec<String>,
     pub links: Vec<LinkStat>,
+    /// 站电量（1101–1104），由运行时的电量累加器填写。
+    pub energy: EnergyTotals,
     /// 控制状态：设定值、保护、执行器、安全清零等（P2 起由控制运行时填充）。
     pub control: ControlState,
 }
@@ -175,6 +264,7 @@ impl StationState {
             auto_permitted: false,
             auto_blockers: Vec::new(),
             links: Vec::new(),
+            energy: EnergyTotals::default(),
             control: ControlState::default(),
         }
     }
@@ -237,15 +327,15 @@ impl ControlMode {
     }
 }
 
-/// PCS 运行模式选择（4002）。
+/// PCS 运行模式选择（4002）。4 原为直流恒压，已取消，保留不用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RunMode {
     #[default]
     None = 0,
     ConstantCurrent = 1,
+    /// PCS 交流侧恒压，给定 4011。
     ConstantVoltage = 2,
     ConstantPower = 3,
-    DcConstantVoltage = 4,
     Vsg = 5,
 }
 
@@ -260,8 +350,8 @@ impl RunMode {
             1 => Self::ConstantCurrent,
             2 => Self::ConstantVoltage,
             3 => Self::ConstantPower,
-            4 => Self::DcConstantVoltage,
-            _ => Self::Vsg,
+            5 => Self::Vsg,
+            _ => return None,
         })
     }
 }

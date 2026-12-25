@@ -121,6 +121,7 @@ pub struct Store {
 
 const KEY_PARAMS: &str = "params";
 const KEY_TARIFF: &str = "tariff";
+const KEY_ENERGY: &str = "energy";
 
 impl Store {
     /// 建表（幂等）。
@@ -196,6 +197,14 @@ impl Store {
 
     pub async fn save_params(&self, p: &Persisted) -> StoreResult<()> {
         self.put(KEY_PARAMS, p, None).await
+    }
+
+    pub async fn load_energy(&self) -> StoreResult<Option<crate::energy::Energy>> {
+        self.get(KEY_ENERGY).await
+    }
+
+    pub async fn save_energy(&self, e: &crate::energy::Energy) -> StoreResult<()> {
+        self.put(KEY_ENERGY, e, None).await
     }
 
     pub async fn load_tariff(&self) -> StoreResult<Tariff> {

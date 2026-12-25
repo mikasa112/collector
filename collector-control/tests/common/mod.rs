@@ -93,6 +93,7 @@ impl Sim {
 }
 
 pub struct Rig {
+    pub config: Arc<ControlConfig>,
     pub sim: Sim,
     pub sampler: Sampler,
     pub ctl: Controller,
@@ -115,12 +116,18 @@ impl Rig {
             Instant::now(),
         );
         Self {
+            config: Arc::clone(&cfg),
             sim: Sim::new(),
             sampler: Sampler::new(Arc::clone(&cfg)),
             ctl,
             t0: Instant::now(),
             cmd: 0,
         }
+    }
+
+    /// 构建本装置的控制配置副本（用于建 `EmuTable` 等）。
+    pub fn sampler_config(&self) -> ControlConfig {
+        (*self.config).clone()
     }
 
     pub fn at(&self, ms: u64) -> Instant {
