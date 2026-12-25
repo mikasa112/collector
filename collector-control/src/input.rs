@@ -18,6 +18,8 @@ use crate::model::{
 
 /// 滑动平均权重：越大越跟随最近的采集间隔。
 const LINK_EWMA_ALPHA: f64 = 0.2;
+/// 采集周期检查至少需要的采样间隔数，避免启动初期的偶然值误报。
+const MIN_LINK_SAMPLES: u64 = 3;
 
 pub struct Sampler {
     config: Arc<ControlConfig>,
@@ -142,16 +144,46 @@ impl Sampler {
             })
             .collect();
         links.sort_by(|a, b| a.device.cmp(&b.device));
+        // 采集周期检查：过期时长至少应为设备实际采集周期的 2 倍，否则每轮采集到达前都会被误判为过期。
+        let mut checks: Vec<(&str, &str, Duration)> = Vec::new();
+        if let Some(g) = &cfg.grid {
+            checks.push(("并网点", &g.device, stale(g.stale_after_ms, &cfg)));
+        }
+        for u in &cfg.units {
+            checks.push((&u.id, &u.device, stale(u.stale_after_ms, &cfg)));
+            if let Some(d) = u.bms.as_ref().and_then(|b| b.device.as_deref()) {
+                let st = stale(u.bms.as_ref().unwrap().stale_after_ms, &cfg);
+                checks.push((&u.id, d, st));
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (who, device, stale_after) in checks {
+            if !seen.insert((device, stale_after)) {
+                continue;
+            }
+            let Some(l) = links.iter().find(|l| l.device == device) else {
+                continue;
+            };
+            if let Some(mean) = l.mean_ms.filter(|_| l.samples >= MIN_LINK_SAMPLES)
+                && (stale_after.as_millis() as f64) < 2.0 * mean
+            {
+                blockers.push(format!(
+                    "{who} 设备 {device} 实际采集周期约 {:.0}ms，过期时长 {}ms 小于其 2 倍，会被误判为过期",
+                    mean,
+                    stale_after.as_millis()
+                ));
+            }
+        }
 
         StationState {
+            auto_permitted: blockers.is_empty(),
+            auto_blockers: blockers,
             config_version: cfg.version,
             rated_p_kw: cfg.units.iter().map(|u| u.p_rated_kw).sum(),
             at: SystemTime::now(),
             units,
             grid,
             totals,
-            auto_permitted: blockers.is_empty(),
-            auto_blockers: blockers,
             links,
             energy: Default::default(),
             control: Default::default(),
@@ -297,7 +329,11 @@ fn sample_unit(
     // 经 PCS 转发的 BMS 点与单元其余点一样：缺失算未绑定，质量不可用算离线。
     if let Some(bms) = unit.bms.as_ref().filter(|_| external_bms.is_none()) {
         let mut v = read_bms(&bms.points, |binding| b.get(binding));
-        v.available = true;
+        if v.all_zero() {
+            v.reason = Some("BMS 数据无效（全为 0）".into());
+        } else {
+            v.available = true;
+        }
         state.bms = Some(v);
     }
     let mut alarm_unknown = Vec::new();
@@ -393,11 +429,20 @@ fn sample_unit(
                     _ => None,
                 })
         };
+        let (va, vb, vc) = (opt(&pts.v_a), opt(&pts.v_b), opt(&pts.v_c));
+        // 线电压：映射了就直接用；否则由两相相电压推算。
+        let line = |direct: &Option<Binding>, x: Option<f64>, y: Option<f64>| {
+            if direct.is_some() {
+                opt(direct)
+            } else {
+                line_voltage(x?, y?)
+            }
+        };
         state.elec = UnitElec {
             freq: opt(&pts.freq),
-            v_ab: opt(&pts.v_ab),
-            v_bc: opt(&pts.v_bc),
-            v_ca: opt(&pts.v_ca),
+            v_ab: line(&pts.v_ab, va, vb),
+            v_bc: line(&pts.v_bc, vb, vc),
+            v_ca: line(&pts.v_ca, vc, va),
             i_a: opt(&pts.i_a),
             i_b: opt(&pts.i_b),
             i_c: opt(&pts.i_c),
@@ -483,7 +528,11 @@ fn sample_external_bms(
     };
     let mut v = read_bms(&bms.points, |binding| b.get(binding));
     if b.missing.is_empty() && b.unusable.is_empty() {
-        v.available = true;
+        if v.all_zero() {
+            v.reason = Some("BMS 数据无效（全为 0）".into());
+        } else {
+            v.available = true;
+        }
         v
     } else {
         let mut why = Vec::new();
@@ -543,6 +592,12 @@ fn sample_grid(
         state.voltage = None;
     }
     state
+}
+
+/// 由两相相电压幅值推算线电压，假设两相相角互差 120°：`√(x² + y² + x·y)`。
+/// 三相平衡时为 √3 × 相电压；幅值不平衡而相角正常时仍准确。
+pub fn line_voltage(x: f64, y: f64) -> Option<f64> {
+    (x >= 0.0 && y >= 0.0).then(|| (x * x + y * y + x * y).sqrt())
 }
 
 /// 单元工作状态：故障优先；否则按 `work_state` 分类，运行中再按实测有功区分充、放、零功率。

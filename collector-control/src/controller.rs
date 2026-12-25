@@ -456,10 +456,10 @@ impl Controller {
                 if !bms.available {
                     chg = true;
                     dis = true;
-                    why.push(format!(
-                        "BMS 数据不可用（{}）",
-                        bms.reason.as_deref().unwrap_or("未知")
-                    ));
+                    why.push(match bms.reason.as_deref() {
+                        Some(r) => format!("BMS 数据不可用：{r}"),
+                        None => "BMS 数据不可用".into(),
+                    });
                 } else {
                     let h = pr.cell_v_hysteresis;
                     if let (Some(lim), Some(v)) = (pr.cell_v_min, bms.cell_v_min) {
@@ -1660,7 +1660,13 @@ pub fn pf_to_q(p: f64, pf: f64) -> f64 {
 }
 
 fn set_point(b: &Binding, internal: f64) -> DownDataPoint {
-    DownDataPoint::by_key(b.key.clone(), Val::F64(b.invert(internal)))
+    DownDataPoint::by_key(b.key.clone(), Val::F64(device_value(b.invert(internal))))
+}
+
+/// 下发值整理：保留 3 位小数（远小于常见设备分辨率，去掉爬坡带来的长尾小数），并把 −0 归为 0。
+pub fn device_value(v: f64) -> f64 {
+    let r = (v * 1000.0).round() / 1000.0;
+    if r == 0.0 { 0.0 } else { r }
 }
 
 /// 决定本周期是否下发：

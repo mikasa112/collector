@@ -483,3 +483,97 @@ fn admission_blocks_entering_auto_while_blockers_exist() {
         st.auto_blockers
     );
 }
+
+#[test]
+fn all_zero_bms_is_invalid_not_cell_undervoltage() {
+    // 经 PCS 转发：PCS 与 BMS 断链后 BMS 点全报 0。单元保持在线，但按 BMS 数据无效禁充禁放。
+    let mut r = rig(cfg_with(bms_points(), json!([]), lfp()));
+    r.write(WritePoint::RunCmd, 1.0, 0);
+    r.write(WritePoint::PSet, 100.0, 0);
+    r.sim.set(
+        "d1",
+        &[
+            ("bsoc", 0.0),
+            ("bv", 0.0),
+            ("bci", 0.0),
+            ("bdi", 0.0),
+            ("vmax", 0.0),
+            ("vmin", 0.0),
+            ("tmax", 0.0),
+            ("tmin", 0.0),
+        ],
+    );
+    let (st, _) = r.step(0);
+    let u = &st.units[0];
+    assert_eq!(
+        u.health,
+        Health::Online,
+        "不因 BMS 全为 0 判单元离线或未绑定"
+    );
+    let bms = u.bms.as_ref().unwrap();
+    assert!(!bms.available);
+    assert_eq!(bms.reason.as_deref(), Some("BMS 数据无效（全为 0）"));
+    assert!(u.chg_blocked && u.dis_blocked);
+    assert_eq!(u.block_reasons, ["BMS 数据不可用：BMS 数据无效（全为 0）"]);
+    assert!(
+        !u.block_reasons.iter().any(|r| r.contains("欠压")),
+        "{:?}",
+        u.block_reasons
+    );
+    assert_eq!(u.p_alloc, Some(0.0));
+    assert_eq!(st.units[1].p_alloc, Some(100.0));
+
+    // 温度、状态、SOC 为 0 但电压正常：不判无效（最高温度 0 ℃ 合法；最低温度 10 ℃ 避开低温禁充）。
+    r.sim.set(
+        "d1",
+        &[
+            ("bsoc", 0.0),
+            ("bv", 1000.0),
+            ("bci", 0.0),
+            ("bdi", 0.0),
+            ("vmax", 3.3),
+            ("vmin", 3.2),
+            ("tmax", 0.0),
+            ("tmin", 10.0),
+        ],
+    );
+    let (st, _) = r.step(100);
+    let u = &st.units[0];
+    assert!(u.bms.as_ref().unwrap().available);
+    assert!(!u.chg_blocked && !u.dis_blocked);
+}
+
+#[test]
+fn all_zero_bms_with_only_limits_mapped_is_invalid() {
+    // 只映射限值类点：全为 0 视为 BMS 数据无效（充、放限值同时为 0 不是正常电池）。
+    let bms = json!({"points": {"chg_i_limit": "bci", "dis_i_limit": "bdi", "state": "bs"}});
+    let mut r = rig(cfg_with(bms, json!([]), json!({})));
+    r.sim.set("d1", &[("bs", 0.0), ("bci", 0.0), ("bdi", 0.0)]);
+    let (st, _) = r.step(0);
+    let u = &st.units[0];
+    assert_eq!(u.health, Health::Online);
+    assert!(!u.bms.as_ref().unwrap().available);
+    assert!(u.chg_blocked && u.dis_blocked);
+
+    // 只有充电限值为 0（电池充满）：合法。
+    r.sim.set("d1", &[("bs", 2.0), ("bci", 0.0), ("bdi", 80.0)]);
+    let (st, _) = r.step(100);
+    assert!(st.units[0].bms.as_ref().unwrap().available);
+    assert!(!st.units[0].chg_blocked && !st.units[0].dis_blocked);
+}
+
+#[test]
+fn external_bms_all_zero_is_invalid() {
+    let bms = json!({"device": "bms1", "points": {"cell_v_min": "vmin", "cell_v_max": "vmax"}});
+    let mut r = rig(cfg_with(bms, json!([]), lfp()));
+    r.sim.set("bms1", &[("vmin", 0.0), ("vmax", 0.0)]);
+    let (st, _) = r.step(0);
+    let u = &st.units[0];
+    assert_eq!(u.health, Health::Online);
+    assert_eq!(
+        u.bms.as_ref().unwrap().reason.as_deref(),
+        Some("BMS 数据无效（全为 0）")
+    );
+    assert!(u.chg_blocked && u.dis_blocked);
+    assert_eq!(u.block_reasons, ["BMS 数据不可用：BMS 数据无效（全为 0）"]);
+}

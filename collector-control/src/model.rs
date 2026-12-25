@@ -132,6 +132,26 @@ pub struct BmsState {
 }
 
 impl BmsState {
+    /// 映射点全为 0：PCS 与 BMS 断开通讯后常把 BMS 点全报 0，不能当成“单体欠压 0 V”。
+    ///
+    /// 判定：映射了电压类点（总电压、单体最高/最低电压）时，这些点全为 0；没有映射电压类点时，
+    /// 映射了充/放限值类点（电流、功率）且全为 0。温度、工作状态、SOC 可能合法为 0，不参与判定。
+    pub fn all_zero(&self) -> bool {
+        let volt = [self.v_total, self.cell_v_max, self.cell_v_min];
+        let volt_mapped: Vec<f64> = volt.into_iter().flatten().collect();
+        if !volt_mapped.is_empty() {
+            return volt_mapped.iter().all(|v| *v == 0.0);
+        }
+        let limit = [
+            self.chg_i_limit,
+            self.dis_i_limit,
+            self.chg_p_limit,
+            self.dis_p_limit,
+        ];
+        let limit_mapped: Vec<f64> = limit.into_iter().flatten().collect();
+        !limit_mapped.is_empty() && limit_mapped.iter().all(|v| *v == 0.0)
+    }
+
     /// BMS 允许的充、放电功率（kW）：优先用功率限值，没有时用 电流限值 × 总电压。
     pub fn p_limits(&self) -> (Option<f64>, Option<f64>) {
         let from_i = |i: Option<f64>| Some(i?.abs() * self.v_total?.abs() / 1000.0);

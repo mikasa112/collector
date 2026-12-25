@@ -321,3 +321,106 @@ async fn energy_state_round_trips_through_store() {
     store.save_energy(&e).await.unwrap();
     assert_eq!(store.load_energy().await.unwrap(), Some(e));
 }
+
+#[test]
+fn line_voltage_is_derived_from_phase_voltages_when_not_mapped() {
+    use collector_control::input::line_voltage;
+    // 平衡：√3 × 相电压
+    let v = line_voltage(238.0, 238.0).unwrap();
+    assert!((v - 238.0 * 3f64.sqrt()).abs() < 1e-9, "{v}");
+    // 幅值不平衡、相角 120°：√(x² + y² + xy)
+    assert!(
+        (line_voltage(230.0, 240.0).unwrap()
+            - (230f64.powi(2) + 240f64.powi(2) + 230.0 * 240.0).sqrt())
+        .abs()
+            < 1e-9
+    );
+    assert_eq!(line_voltage(-1.0, 230.0), None);
+
+    let mut u = unit_json("u1", "d1");
+    let p = u["points"].as_object_mut().unwrap();
+    p.insert("v_a".into(), json!("va"));
+    p.insert("v_b".into(), json!("vb"));
+    p.insert("v_c".into(), json!("vc"));
+    p.insert("v_ca".into(), json!("vca")); // CA 直接映射，优先于推算
+    let mut r = Rig::new(config_with(vec![u], json!({})));
+    r.sim.unit("d1", 0.0, true);
+    r.sim.set(
+        "d1",
+        &[
+            ("va", 238.0),
+            ("vb", 238.0),
+            ("vc", f64::NAN),
+            ("vca", 401.0),
+        ],
+    );
+    let (st, _) = r.step(0);
+    let e = &st.units[0].elec;
+    assert!((e.v_ab.unwrap() - 238.0 * 3f64.sqrt()).abs() < 1e-9);
+    assert_eq!(e.v_bc, None, "C 相电压不可用，BC 无法推算");
+    assert_eq!(e.v_ca, Some(401.0));
+    assert!((st.totals.elec.v_ab.unwrap() - 412.228).abs() < 1e-3);
+}
+
+#[test]
+fn setpoints_are_rounded_and_negative_zero_is_normalized() {
+    use collector_control::controller::device_value;
+    assert_eq!(device_value(24.910517875), 24.911);
+    assert_eq!(device_value(-0.0).to_bits(), 0.0f64.to_bits());
+    assert_eq!(device_value(-0.0001).to_bits(), 0.0f64.to_bits());
+    assert_eq!(device_value(125.0), 125.0);
+
+    // 爬坡中间值经 p_set（scale 0.1）换算后也只保留 3 位小数。
+    let mut r = Rig::new(config(1));
+    r.sim.unit("d1", 0.0, true);
+    r.step(0);
+    r.write(collector_control::command::WritePoint::PowerRamp, 7.0, 0);
+    r.write(collector_control::command::WritePoint::PSet, 50.0, 0);
+    let (_, out) = r.step(333);
+    let v = get(&sent(&out), "d1", "pset").unwrap();
+    assert_eq!(v, (v * 1000.0).round() / 1000.0, "{v}");
+}
+
+#[test]
+fn slow_acquisition_relative_to_stale_timeout_is_a_blocker() {
+    use collector_control::input::Sampler;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+    let cfg = Arc::new(config_with(
+        vec![unit_json("u1", "d1")],
+        json!({"stale_after_ms": 150, "sample_interval_ms": 50}),
+    ));
+    let mut sim = Sim::new();
+    let mut sampler = Sampler::new(Arc::clone(&cfg));
+    // 设备每 ~100ms 采集一次：2 × 100 > 150，应报阻碍。
+    let mut st = None;
+    for _ in 0..5 {
+        sim.unit("d1", 0.0, true);
+        st = Some(sampler.sample(&sim.center, Instant::now()));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let st = st.unwrap();
+    assert!(
+        st.auto_blockers
+            .iter()
+            .any(|b| b.contains("实际采集周期") && b.contains("d1")),
+        "{:?}",
+        st.auto_blockers
+    );
+    assert!(!st.auto_permitted);
+
+    // 过期时长足够大时不报。
+    let cfg = Arc::new(config_with(
+        vec![unit_json("u1", "d1")],
+        json!({"stale_after_ms": 1000, "sample_interval_ms": 50}),
+    ));
+    let mut sim = Sim::new();
+    let mut sampler = Sampler::new(cfg);
+    let mut st = None;
+    for _ in 0..5 {
+        sim.unit("d1", 0.0, true);
+        st = Some(sampler.sample(&sim.center, Instant::now()));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(st.unwrap().auto_permitted);
+}

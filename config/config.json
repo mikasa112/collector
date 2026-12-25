@@ -37,7 +37,7 @@
         "type": "PCS",
         "com_type": "ModbusTCP",
         "register_file": "./config/pcs/PCS_英博_125.xlsx",
-        "interval": 5000,
+        "interval": 1000,
         "timeout": 2000,
         "ip": "192.168.1.200",
         "port": 502,
