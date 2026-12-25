@@ -63,7 +63,43 @@ pub struct ControlConfig {
     pub peak_shaving: crate::planner::PeakShavingConfig,
     #[serde(default)]
     pub grid: Option<GridConfig>,
+    /// 电池侧保护阈值（单体电压、温度）。
+    #[serde(default)]
+    pub protect: ProtectConfig,
     pub units: Vec<UnitConfig>,
+}
+
+/// 电池侧保护阈值。只对配置了 `bms` 且映射了相应点的单元生效；未配置的阈值不检查。
+///
+/// 越限后禁充或禁放，恢复需回到阈值以内再留出回差，避免在边界反复投退。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProtectConfig {
+    /// 单体最低电压（V）：最低单体电压 ≤ 该值时禁放。磷酸铁锂一般取 2.8。
+    pub cell_v_min: Option<f64>,
+    /// 单体最高电压（V）：最高单体电压 ≥ 该值时禁充。磷酸铁锂一般取 3.6。
+    pub cell_v_max: Option<f64>,
+    /// 电压恢复回差（V）。
+    pub cell_v_hysteresis: f64,
+    /// 单体最高温度（℃）：≥ 该值时禁充禁放。
+    pub cell_t_max: Option<f64>,
+    /// 允许充电的单体最低温度（℃）：最低单体温度 ≤ 该值时禁充。
+    pub cell_t_min_chg: Option<f64>,
+    /// 温度恢复回差（℃）。
+    pub cell_t_hysteresis: f64,
+}
+
+impl Default for ProtectConfig {
+    fn default() -> Self {
+        Self {
+            cell_v_min: None,
+            cell_v_max: None,
+            cell_v_hysteresis: 0.05,
+            cell_t_max: None,
+            cell_t_min_chg: None,
+            cell_t_hysteresis: 2.0,
+        }
+    }
 }
 
 /// 一次调频参数。调频功率 ΔP = −(Δf ∓ 死区) / (额定频率 × 调差率) × 全站额定有功，限幅 ±上限。
@@ -209,6 +245,143 @@ pub struct UnitConfig {
     pub sign_confirmed: bool,
     #[serde(default)]
     pub stale_after_ms: Option<u64>,
+    /// 电池管理系统数据（可选）。PCS 与 BMS 有 CAN 通讯时可从 PCS 读，能直连 BMS 时
+    /// 填 BMS 的设备 ID。
+    #[serde(default)]
+    pub bms: Option<BmsConfig>,
+    /// 电池数据声明。`auto`（默认）要求至少配置 `points.soc` 或 `bms`，否则自动控制受阻；
+    /// 现场确实没有电池数据（PCS 未接 BMS、程序也不接 BMS）时写 `none`。
+    #[serde(default)]
+    pub battery_data: BatteryData,
+}
+
+/// 电池数据声明。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BatteryData {
+    /// 应有 SOC 或 BMS 数据；两者都没有时判为漏配。
+    #[default]
+    Auto,
+    /// 明确声明没有电池数据，正常运行，SOC/单体保护不生效。
+    None,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BmsConfig {
+    /// 读取 BMS 点的设备，缺省为单元自身设备（经 PCS 转发）。
+    #[serde(default)]
+    pub device: Option<String>,
+    /// 直连 BMS 时的数据过期时长，缺省同站级 `stale_after_ms`。
+    #[serde(default)]
+    pub stale_after_ms: Option<u64>,
+    #[serde(default)]
+    pub points: BmsPoints,
+}
+
+impl BmsConfig {
+    pub fn device<'a>(&'a self, unit: &'a UnitConfig) -> &'a str {
+        self.device.as_deref().unwrap_or(&unit.device)
+    }
+}
+
+/// 行业常见的 BMS 上送量，全部可选。功率 kW、电流 A、电压 V、电量 kWh、温度 ℃、SOC %。
+/// 电流限值为正数表示允许的大小，与充放电方向无关。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BmsPoints {
+    pub state: Option<Binding>,
+    pub soc: Option<Binding>,
+    pub chg_i_limit: Option<Binding>,
+    pub dis_i_limit: Option<Binding>,
+    pub chg_p_limit: Option<Binding>,
+    pub dis_p_limit: Option<Binding>,
+    pub chg_energy: Option<Binding>,
+    pub dis_energy: Option<Binding>,
+    pub v_total: Option<Binding>,
+    pub i_total: Option<Binding>,
+    pub cell_soc_max: Option<Binding>,
+    pub cell_soc_min: Option<Binding>,
+    pub cell_v_max: Option<Binding>,
+    pub cell_v_min: Option<Binding>,
+    pub cell_t_max: Option<Binding>,
+    pub cell_t_min: Option<Binding>,
+}
+
+impl BmsPoints {
+    pub fn all(&self) -> [(&'static str, &Option<Binding>); 16] {
+        [
+            ("state", &self.state),
+            ("soc", &self.soc),
+            ("chg_i_limit", &self.chg_i_limit),
+            ("dis_i_limit", &self.dis_i_limit),
+            ("chg_p_limit", &self.chg_p_limit),
+            ("dis_p_limit", &self.dis_p_limit),
+            ("chg_energy", &self.chg_energy),
+            ("dis_energy", &self.dis_energy),
+            ("v_total", &self.v_total),
+            ("i_total", &self.i_total),
+            ("cell_soc_max", &self.cell_soc_max),
+            ("cell_soc_min", &self.cell_soc_min),
+            ("cell_v_max", &self.cell_v_max),
+            ("cell_v_min", &self.cell_v_min),
+            ("cell_t_max", &self.cell_t_max),
+            ("cell_t_min", &self.cell_t_min),
+        ]
+    }
+}
+
+/// 告警/故障等级：1 只告警；2 按 `block` 禁充、禁放或两者；3 禁充禁放并锁存（同设备故障，
+/// 需故障复归）。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlarmBinding {
+    /// 告警名称，用于事件与界面。
+    pub name: String,
+    pub key: String,
+    /// 点所在设备，缺省为单元设备；BMS 直连时填 BMS 设备。
+    #[serde(default)]
+    pub device: Option<String>,
+    /// 位掩码：原始值按整数与掩码相与非 0 即告警；缺省为值非 0 即告警。
+    #[serde(default)]
+    pub mask: Option<u32>,
+    pub level: u8,
+    /// 2 级必填；1 级不得填写；3 级恒为 `both`。
+    #[serde(default)]
+    pub block: Option<Block>,
+}
+
+impl AlarmBinding {
+    pub fn device<'a>(&'a self, unit: &'a UnitConfig) -> &'a str {
+        self.device.as_deref().unwrap_or(&unit.device)
+    }
+
+    /// 原始值是否表示告警。
+    pub fn active(&self, raw: f64) -> bool {
+        match self.mask {
+            Some(m) => (raw as i64 as u32) & m != 0,
+            None => raw != 0.0,
+        }
+    }
+
+    /// 本告警要求的闭锁：(禁充, 禁放)。
+    pub fn blocks(&self) -> (bool, bool) {
+        match (self.level, self.block) {
+            (3, _) => (true, true),
+            (2, Some(Block::Charge)) => (true, false),
+            (2, Some(Block::Discharge)) => (false, true),
+            (2, Some(Block::Both)) => (true, true),
+            _ => (false, false),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Block {
+    Charge,
+    Discharge,
+    Both,
 }
 
 /// 逻辑点位到设备点位的映射。读点参与 P1 采样；写点（`*_set`、`*_cmd`）在 P1 只做结构校验。
@@ -240,6 +413,8 @@ pub struct UnitPoints {
     pub grid_mode: Option<ModeBinding>,
     /// 并离网命令（写）。
     pub grid_mode_cmd: Option<ModeBinding>,
+    /// 分级告警/故障点。
+    pub alarms: Vec<AlarmBinding>,
 }
 
 /// 并离网状态/命令点：设备用哪个原始值表示并网、离网。缺省 0 并网、1 离网。
@@ -418,6 +593,27 @@ impl ControlConfig {
         if self.units.is_empty() {
             errors.push("units 不能为空".into());
         }
+        let pr = &self.protect;
+        let bad = |v: Option<f64>| v.is_some_and(|v| !v.is_finite());
+        if bad(pr.cell_v_min)
+            || bad(pr.cell_v_max)
+            || bad(pr.cell_t_max)
+            || bad(pr.cell_t_min_chg)
+            || pr.cell_v_min.is_some_and(|v| v <= 0.0)
+            || pr.cell_v_max.is_some_and(|v| v <= 0.0)
+        {
+            errors.push("protect: 单体电压阈值必须是正的有限数，温度阈值必须是有限数".into());
+        }
+        if let (Some(lo), Some(hi)) = (pr.cell_v_min, pr.cell_v_max)
+            && lo >= hi
+        {
+            errors.push("protect: cell_v_min 必须小于 cell_v_max".into());
+        }
+        if !(pr.cell_v_hysteresis.is_finite() && pr.cell_v_hysteresis >= 0.0)
+            || !(pr.cell_t_hysteresis.is_finite() && pr.cell_t_hysteresis >= 0.0)
+        {
+            errors.push("protect: 回差必须是非负有限数".into());
+        }
         if let Some(grid) = &self.grid {
             check_device(&mut errors, "grid", &grid.device, devices);
             check_stale(&mut errors, "grid", grid.stale_after_ms, self);
@@ -449,6 +645,36 @@ impl ControlConfig {
             check_device(&mut errors, &ctx, &unit.device, devices);
             check_stale(&mut errors, &ctx, unit.stale_after_ms, self);
             check_unit(&mut errors, &ctx, unit);
+            if let Some(bms) = &unit.bms {
+                let bctx = format!("{ctx}.bms");
+                if let Some(d) = &bms.device {
+                    check_device(&mut errors, &bctx, d, devices);
+                }
+                check_stale(&mut errors, &bctx, bms.stale_after_ms, self);
+                for (name, b) in bms.points.all() {
+                    if let Some(b) = b {
+                        check_binding(&mut errors, &format!("{bctx}.points.{name}"), b);
+                    }
+                }
+            }
+            for (i, a) in unit.points.alarms.iter().enumerate() {
+                let actx = format!("{ctx}.points.alarms[{i}]");
+                if a.name.trim().is_empty() || a.key.trim().is_empty() {
+                    errors.push(format!("{actx}: name、key 不能为空"));
+                }
+                if let Some(d) = &a.device {
+                    check_device(&mut errors, &actx, d, devices);
+                }
+                match (a.level, a.block) {
+                    (1, None) | (2, Some(_)) | (3, None | Some(Block::Both)) => {}
+                    (1, Some(_)) => errors.push(format!("{actx}: 1 级只告警，不能设置 block")),
+                    (2, None) => errors.push(format!("{actx}: 2 级必须设置 block")),
+                    (3, _) => {
+                        errors.push(format!("{actx}: 3 级恒为禁充禁放，block 只能省略或为 both"))
+                    }
+                    _ => errors.push(format!("{actx}: level 只能是 1、2、3")),
+                }
+            }
         }
         if errors.is_empty() {
             Ok(())
@@ -540,6 +766,11 @@ fn check_unit(errors: &mut Vec<String>, ctx: &str, unit: &UnitConfig) {
                 ));
             }
         }
+    }
+    if unit.battery_data == BatteryData::None && (p.soc.is_some() || unit.bms.is_some()) {
+        errors.push(format!(
+            "{ctx}: 声明 battery_data 为 none，但配置了 points.soc 或 bms"
+        ));
     }
     for (name, binding) in [
         ("soc", &p.soc),

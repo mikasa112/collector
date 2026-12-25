@@ -16,7 +16,7 @@ use std::sync::Arc;
 use collector_core::core::point::{DataPoint, PointId, PointMeta, Quality, Val};
 
 use crate::config::ControlConfig;
-use crate::model::{ControlState, StationState, UnitState};
+use crate::model::{ControlState, Health, StationState, UnitState};
 
 /// 单元点位在其编号块内的偏移。
 #[derive(Debug, Clone, Copy)]
@@ -35,14 +35,26 @@ pub enum UnitField {
     Soh = 10,
     /// 0 并网 1 离网；未配置并离网状态点时为不可用
     GridMode = 13,
+    /// 当前最高告警等级：0 无，1–3。
+    Alarm = 14,
     PAlloc = 15,
     QAlloc = 16,
+    /// 1 = 禁充
+    ChgBlocked = 17,
+    /// 1 = 禁放
+    DisBlocked = 18,
 }
 
 impl UnitField {
     fn monitor_kind(self) -> MonitorKind {
         match self {
-            Self::Health | Self::SignConfirmed | Self::Running | Self::GridMode => MonitorKind::Yx,
+            Self::Health
+            | Self::SignConfirmed
+            | Self::Running
+            | Self::GridMode
+            | Self::Alarm
+            | Self::ChgBlocked
+            | Self::DisBlocked => MonitorKind::Yx,
             Self::P
             | Self::Q
             | Self::Soc
@@ -55,6 +67,78 @@ impl UnitField {
         }
     }
 }
+
+/// 单元块内 BMS 量的起始偏移（20 起，顺序见 [`BMS_FIELDS`]）。
+pub const BMS_OFFSET: PointId = 20;
+
+type BmsGetter = fn(&crate::model::BmsState) -> Option<f64>;
+/// (key 后缀, 名称, 单位, 是否遥信, 取值)。偏移 = 20 + 下标，追加只能放末尾。
+pub const BMS_FIELDS: [(&str, &str, Option<&str>, bool, BmsGetter); 16] = [
+    ("state", "BMS 工作状态", None, true, |b| b.state),
+    ("soc", "BMS SOC", Some("%"), false, |b| b.soc),
+    (
+        "chg_i_limit",
+        "BMS 允许充电电流",
+        Some("A"),
+        false,
+        |b| b.chg_i_limit,
+    ),
+    (
+        "dis_i_limit",
+        "BMS 允许放电电流",
+        Some("A"),
+        false,
+        |b| b.dis_i_limit,
+    ),
+    (
+        "chg_p_limit",
+        "BMS 允许充电功率",
+        Some("kW"),
+        false,
+        |b| b.chg_p_limit,
+    ),
+    (
+        "dis_p_limit",
+        "BMS 允许放电功率",
+        Some("kW"),
+        false,
+        |b| b.dis_p_limit,
+    ),
+    ("chg_energy", "BMS 可充电量", Some("kWh"), false, |b| {
+        b.chg_energy
+    }),
+    ("dis_energy", "BMS 可放电量", Some("kWh"), false, |b| {
+        b.dis_energy
+    }),
+    ("v_total", "BMS 总电压", Some("V"), false, |b| b.v_total),
+    ("i_total", "BMS 总电流", Some("A"), false, |b| b.i_total),
+    ("cell_soc_max", "单体最高 SOC", Some("%"), false, |b| {
+        b.cell_soc_max
+    }),
+    ("cell_soc_min", "单体最低 SOC", Some("%"), false, |b| {
+        b.cell_soc_min
+    }),
+    ("cell_v_max", "单体最高电压", Some("V"), false, |b| {
+        b.cell_v_max
+    }),
+    ("cell_v_min", "单体最低电压", Some("V"), false, |b| {
+        b.cell_v_min
+    }),
+    (
+        "cell_t_max",
+        "单体最高温度",
+        Some("℃"),
+        false,
+        |b| b.cell_t_max,
+    ),
+    (
+        "cell_t_min",
+        "单体最低温度",
+        Some("℃"),
+        false,
+        |b| b.cell_t_min,
+    ),
+];
 
 pub const UNIT_BLOCK_BASE: PointId = 3000;
 pub const UNIT_BLOCK_SIZE: PointId = 100;
@@ -434,6 +518,30 @@ impl EmuTable {
                 &zero_f,
                 |u| u.q_alloc.map(Val::F64),
             );
+            unit_slot(
+                UnitField::Alarm,
+                "alarm",
+                name("告警等级"),
+                None,
+                &zero_b,
+                |u| Some(Val::U8(u.alarm_level)),
+            );
+            unit_slot(
+                UnitField::ChgBlocked,
+                "chg_blocked",
+                name("禁充"),
+                None,
+                &zero_b,
+                |u| flag(u.chg_blocked),
+            );
+            unit_slot(
+                UnitField::DisBlocked,
+                "dis_blocked",
+                name("禁放"),
+                None,
+                &zero_b,
+                |u| flag(u.dis_blocked),
+            );
             t.add(
                 unit_point_id(i, UnitField::LinkMeanMs),
                 UnitField::LinkMeanMs.monitor_kind(),
@@ -443,6 +551,28 @@ impl EmuTable {
                 &zero_f,
                 move |s| f(s.link(&device)?.mean_ms),
             );
+            // BMS 量只为映射了的字段发布。
+            if let Some(bms) = &unit.bms {
+                let mapped = bms.points.all();
+                for (k, (field, label, unit_of, yx, get)) in BMS_FIELDS.into_iter().enumerate() {
+                    if mapped[k].1.is_none() {
+                        continue;
+                    }
+                    let id = UNIT_BLOCK_BASE
+                        + UNIT_BLOCK_SIZE * (i as PointId + 1)
+                        + BMS_OFFSET
+                        + k as PointId;
+                    t.add(
+                        id,
+                        if yx { MonitorKind::Yx } else { MonitorKind::Yc },
+                        &key(&format!("bms.{field}")),
+                        &name(label),
+                        unit_of,
+                        &zero_f,
+                        move |s| f(s.units[i].bms.as_ref().and_then(get)),
+                    );
+                }
+            }
         }
         t
     }
@@ -548,6 +678,40 @@ impl EmuTable {
             None,
             &zero_u,
             |s| Some(Val::U32(s.control.plan_source)),
+        );
+        self.add(
+            2007,
+            MonitorKind::Yx,
+            "status.alarm",
+            "工作状态-告警",
+            None,
+            &zero_b,
+            |s| {
+                let units: Vec<_> = s
+                    .units
+                    .iter()
+                    .filter(|u| matches!(u.health, Health::Online | Health::Faulted))
+                    .collect();
+                (!units.is_empty()).then(|| Val::U8(units.iter().any(|u| u.alarm_level > 0) as u8))
+            },
+        );
+        self.add(
+            2214,
+            MonitorKind::Yx,
+            "protect.chg_blocked",
+            "存在禁充单元",
+            None,
+            &zero_b,
+            |s| Some(Val::U8(s.units.iter().any(|u| u.chg_blocked) as u8)),
+        );
+        self.add(
+            2215,
+            MonitorKind::Yx,
+            "protect.dis_blocked",
+            "存在禁放单元",
+            None,
+            &zero_b,
+            |s| Some(Val::U8(s.units.iter().any(|u| u.dis_blocked) as u8)),
         );
         self.add(
             2213,

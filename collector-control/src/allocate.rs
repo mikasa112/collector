@@ -124,17 +124,28 @@ pub fn allocate_p(target: f64, units: &[UnitInput], p: &BalanceParams) -> Alloca
 
     let balance = p.bits & balance_bits::DISABLE == 0 && !in_deadband(&ids, units, p);
     let soh = p.has(balance_bits::SOH);
+    // 放电偏向高 SOC、充电偏向低 SOC。+1 保证 SOC 在边界时仍有非零权重。
+    let room = |soc: f64| {
+        let r = if discharging {
+            soc - p.soc_min
+        } else {
+            p.soc_max - soc
+        };
+        r.max(0.0) + 1.0
+    };
+    // 没有 SOC 的单元（如声明无电池数据）按有 SOC 单元的平均系数，即相对平均水平按容量分配，
+    // 不因缺少 SOC 被压低或抬高。
+    let known: Vec<f64> = ids.iter().filter_map(|&i| units[i].soc).map(room).collect();
+    let neutral = if known.is_empty() {
+        1.0
+    } else {
+        known.iter().sum::<f64>() / known.len() as f64
+    };
     let weight = |i: usize| {
         let u = &units[i];
         let mut w = cap(u);
-        if balance && let Some(soc) = u.soc {
-            // 放电偏向高 SOC、充电偏向低 SOC。+1 保证 SOC 在边界时仍有非零权重。
-            let room = if discharging {
-                soc - p.soc_min
-            } else {
-                p.soc_max - soc
-            };
-            w *= room.max(0.0) + 1.0;
+        if balance {
+            w *= u.soc.map_or(neutral, room);
         }
         if soh && let Some(h) = u.soh {
             w *= (h / 100.0).clamp(0.0, 1.0);

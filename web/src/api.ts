@@ -356,6 +356,19 @@ export interface ControlUnit {
   q_alloc: number | null
   running: boolean | null
   off_grid: boolean | null
+  /** 最高告警等级：0 无，1 告警，2 禁充/禁放，3 禁充禁放并锁存 */
+  alarm_level: number
+  alarms: string[]
+  chg_blocked: boolean
+  dis_blocked: boolean
+  block_reasons: string[]
+  /** 配置了 BMS 时数据是否可用；未配置为 null */
+  bms_available: boolean | null
+  cell_v_min: number | null
+  cell_v_max: number | null
+  cell_t_max: number | null
+  /** 单元声明没有电池数据（battery_data: none） */
+  no_battery_data: boolean
 }
 
 export interface ControlStatus {

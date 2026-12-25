@@ -169,6 +169,22 @@ fn switch_name(s: GridSwitchState) -> &'static str {
 }
 
 /// 比较前后两个周期，得出事件。
+/// 声明无电池数据的单元在每次配置生效时记一条提示（SOC、单体保护、SOC 均衡对它们不生效）。
+pub fn no_battery_data(config: &crate::config::ControlConfig) -> Vec<Draft> {
+    config
+        .units
+        .iter()
+        .filter(|u| u.battery_data == crate::config::BatteryData::None)
+        .map(|u| {
+            Draft::new(
+                EventKind::System,
+                Level::Warn,
+                format!("单元 {} 声明无电池数据运行，SOC 与单体保护不生效", u.id),
+            )
+        })
+        .collect()
+}
+
 pub fn diff(prev: &StationState, next: &StationState) -> Vec<Draft> {
     use EventKind::*;
     use Level::*;
@@ -327,6 +343,36 @@ pub fn diff(prev: &StationState, next: &StationState) -> Vec<Draft> {
                     msg.push_str(&format!("（{r}）"));
                 }
                 push(Unit, level, msg);
+            }
+            // 告警：逐条记录出现与消除。
+            for name in y.alarms.iter().filter(|n| !x.alarms.contains(n)) {
+                push(Unit, Warn, format!("单元 {} 告警：{name}", y.id));
+            }
+            for name in x.alarms.iter().filter(|n| !y.alarms.contains(n)) {
+                push(Unit, Info, format!("单元 {} 告警消除：{name}", y.id));
+            }
+            let blk = |c: bool, d: bool| match (c, d) {
+                (true, true) => "禁充禁放",
+                (true, false) => "禁充",
+                (false, true) => "禁放",
+                (false, false) => "正常",
+            };
+            if (x.chg_blocked, x.dis_blocked) != (y.chg_blocked, y.dis_blocked) {
+                let level = if y.chg_blocked || y.dis_blocked {
+                    Alarm
+                } else {
+                    Info
+                };
+                let mut msg = format!(
+                    "单元 {} {} → {}",
+                    y.id,
+                    blk(x.chg_blocked, x.dis_blocked),
+                    blk(y.chg_blocked, y.dis_blocked)
+                );
+                if !y.block_reasons.is_empty() {
+                    msg.push_str(&format!("（{}）", y.block_reasons.join("；")));
+                }
+                push(Protect, level, msg);
             }
         }
     }

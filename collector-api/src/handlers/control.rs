@@ -173,6 +173,19 @@ pub struct UnitView {
     pub q_alloc: Option<f64>,
     pub running: Option<bool>,
     pub off_grid: Option<bool>,
+    /// 当前最高告警等级（0 无）与告警名称。
+    pub alarm_level: u8,
+    pub alarms: Vec<String>,
+    pub chg_blocked: bool,
+    pub dis_blocked: bool,
+    pub block_reasons: Vec<String>,
+    /// 配置了 BMS 时 BMS 数据是否可用；未配置为 None。
+    pub bms_available: Option<bool>,
+    pub cell_v_min: Option<f64>,
+    pub cell_v_max: Option<f64>,
+    pub cell_t_max: Option<f64>,
+    /// 单元声明没有电池数据（battery_data: none）。
+    pub no_battery_data: bool,
 }
 
 #[handler]
@@ -234,6 +247,16 @@ pub async fn status(depot: &mut Depot) -> ApiResult<ObjResponse<StatusView>> {
                 q_alloc: u.q_alloc,
                 running: u.running,
                 off_grid: u.off_grid,
+                alarm_level: u.alarm_level,
+                alarms: u.alarms.clone(),
+                chg_blocked: u.chg_blocked,
+                dis_blocked: u.dis_blocked,
+                block_reasons: u.block_reasons.clone(),
+                bms_available: u.bms.as_ref().map(|b| b.available),
+                cell_v_min: u.bms.as_ref().and_then(|b| b.cell_v_min),
+                cell_v_max: u.bms.as_ref().and_then(|b| b.cell_v_max),
+                cell_t_max: u.bms.as_ref().and_then(|b| b.cell_t_max),
+                no_battery_data: u.no_battery_data,
             })
             .collect(),
     }))

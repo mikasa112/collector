@@ -280,3 +280,33 @@ fn ramp_limits_change_per_second() {
     assert_eq!(ramp(90.0, 100.0, 50.0, 1.0), 100.0, "不越过目标");
     assert_eq!(ramp(0.0, 100.0, 0.0, 1.0), 100.0, "速率 0 视为不限速");
 }
+
+#[test]
+fn unknown_soc_units_share_like_average_under_balancing() {
+    // 有 SOC 的单元按放电偏向高 SOC 加权；无 SOC 的单元（如声明无电池数据）用两者的平均系数，
+    // 即按容量分得应有的一份，既不被抬到高 SOC 单元的位置，也不被压到接近 0。
+    let units = [
+        unit(100.0, 100.0, 90.0),
+        unit(100.0, 100.0, 20.0),
+        UnitInput {
+            soc: None,
+            ..unit(100.0, 100.0, 50.0)
+        },
+    ];
+    let a = allocate_p(150.0, &units, &params(0));
+    check_invariants(150.0, &units, &a);
+    // 系数：90% → 81，20% → 11，无 SOC → (81 + 11) / 2 = 46；三者容量相同。
+    let total = 81.0 + 11.0 + 46.0;
+    assert!(
+        (a.alloc[2] - 150.0 * 46.0 / total).abs() < EPS,
+        "{:?}",
+        a.alloc
+    );
+    let soc_share: f64 = a.alloc[0] + a.alloc[1];
+    assert!((soc_share - 150.0 * 92.0 / total).abs() < EPS);
+    assert!(a.alloc[0] > a.alloc[2] && a.alloc[2] > a.alloc[1]);
+
+    // 均衡禁用时一律按容量比例。
+    let a = allocate_p(150.0, &units, &params(DISABLE));
+    assert!(a.alloc.iter().all(|v| (*v - 50.0).abs() < EPS));
+}

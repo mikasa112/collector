@@ -71,6 +71,11 @@ struct UnitExec {
     standby_sent_at: Option<Instant>,
     /// 唤醒命令已下发、尚未运行。
     waking_since: Option<Instant>,
+    /// 单体电压/温度越限的闭锁状态，按回差恢复。
+    cell_v_low: bool,
+    cell_v_high: bool,
+    cell_t_high: bool,
+    cell_t_low: bool,
 }
 
 /// 本周期的分配结果，供自动待机判断。
@@ -395,6 +400,7 @@ impl Controller {
     /// 推进一次控制周期：更新状态并返回需要下发的动作。
     pub fn step(&mut self, station: &mut StationState, now: Instant) -> Vec<(usize, Dispatch)> {
         self.update_unit_faults(station);
+        self.update_unit_blocks(station);
         self.update_grid_mode(station);
         self.update_safe_zero(station, now);
         let mut out = Vec::new();
@@ -422,6 +428,105 @@ impl Controller {
         // 单台故障由其余单元接管，不锁住全站；只有急停或全部单元故障才算站级保护锁存。
         self.state.protect_latched =
             self.state.estop_active || self.units.iter().all(|u| u.fault_latched);
+    }
+
+    /// 禁充/禁放：2 级告警、BMS 数据不可用、单体电压/温度越限（带回差）。
+    /// 3 级告警在采样时已归为单元故障，走故障锁存。
+    fn update_unit_blocks(&mut self, station: &mut StationState) {
+        let pr = &self.config.protect;
+        let (mut any_chg, mut any_dis) = (false, false);
+        for ((cfg, exec), u) in self
+            .config
+            .units
+            .iter()
+            .zip(self.units.iter_mut())
+            .zip(station.units.iter_mut())
+        {
+            let (mut chg, mut dis) = (false, false);
+            let mut why = Vec::new();
+            for a in cfg.points.alarms.iter().filter(|a| a.level == 2) {
+                if u.alarms.contains(&a.name) {
+                    let (c, d) = a.blocks();
+                    chg |= c;
+                    dis |= d;
+                    why.push(a.name.clone());
+                }
+            }
+            if let Some(bms) = &u.bms {
+                if !bms.available {
+                    chg = true;
+                    dis = true;
+                    why.push(format!(
+                        "BMS 数据不可用（{}）",
+                        bms.reason.as_deref().unwrap_or("未知")
+                    ));
+                } else {
+                    let h = pr.cell_v_hysteresis;
+                    if let (Some(lim), Some(v)) = (pr.cell_v_min, bms.cell_v_min) {
+                        exec.cell_v_low = if exec.cell_v_low {
+                            v < lim + h
+                        } else {
+                            v <= lim
+                        };
+                    }
+                    if let (Some(lim), Some(v)) = (pr.cell_v_max, bms.cell_v_max) {
+                        exec.cell_v_high = if exec.cell_v_high {
+                            v > lim - h
+                        } else {
+                            v >= lim
+                        };
+                    }
+                    let h = pr.cell_t_hysteresis;
+                    if let (Some(lim), Some(t)) = (pr.cell_t_max, bms.cell_t_max) {
+                        exec.cell_t_high = if exec.cell_t_high {
+                            t > lim - h
+                        } else {
+                            t >= lim
+                        };
+                    }
+                    if let (Some(lim), Some(t)) = (pr.cell_t_min_chg, bms.cell_t_min) {
+                        exec.cell_t_low = if exec.cell_t_low {
+                            t < lim + h
+                        } else {
+                            t <= lim
+                        };
+                    }
+                    if exec.cell_v_low {
+                        dis = true;
+                        why.push("单体欠压".into());
+                    }
+                    if exec.cell_v_high {
+                        chg = true;
+                        why.push("单体过压".into());
+                    }
+                    if exec.cell_t_high {
+                        chg = true;
+                        dis = true;
+                        why.push("单体过温".into());
+                    }
+                    if exec.cell_t_low {
+                        chg = true;
+                        why.push("单体低温禁充".into());
+                    }
+                }
+            }
+            u.chg_blocked = chg;
+            u.dis_blocked = dis;
+            u.block_reasons = why;
+            any_chg |= chg;
+            any_dis |= dis;
+        }
+        let c = &mut self.state;
+        for (on, bit) in [
+            (any_chg, protect_code::CHARGE_BLOCKED),
+            (any_dis, protect_code::DISCHARGE_BLOCKED),
+        ] {
+            if on {
+                c.protect_code |= bit;
+            } else {
+                c.protect_code &= !bit;
+            }
+        }
     }
 
     /// 上游失联：并网点数据失效（配置了并网点时），或远程给定超时。
@@ -1203,6 +1308,12 @@ impl Controller {
                     if soc >= params.soc_max {
                         chg = 0.0;
                     }
+                }
+                if u.dis_blocked {
+                    dis = 0.0;
+                }
+                if u.chg_blocked {
+                    chg = 0.0;
                 }
                 UnitInput {
                     eligible: ids.contains(&i),

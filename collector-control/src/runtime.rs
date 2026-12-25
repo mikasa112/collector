@@ -615,6 +615,9 @@ pub async fn start(
             Level::Info,
             format!("站级控制启动，配置版本 {version}"),
         ));
+        for d in crate::events::no_battery_data(&first.config) {
+            shared.emit(d);
+        }
         tracing::info!(version, "站级控制已启动");
         let mut inst = first;
         loop {
@@ -646,6 +649,9 @@ pub async fn start(
                                 Level::Info,
                                 format!("EMU 重启完成，配置版本 {}", next.config.version),
                             ));
+                            for d in crate::events::no_battery_data(&next.config) {
+                                shared.emit(d);
+                            }
                             shared
                                 .monitor_tx
                                 .send_replace(Arc::new(next.table.monitor_points()));
@@ -669,6 +675,8 @@ pub async fn start(
                                 }
                                 Err(e) => {
                                     tracing::error!(error = %e, "恢复原配置失败，站级控制停止");
+                                    // 实例已不存在，不再对外提供旧目录。
+                                    shared.monitor_tx.send_replace(Arc::new(Vec::new()));
                                     break;
                                 }
                             }

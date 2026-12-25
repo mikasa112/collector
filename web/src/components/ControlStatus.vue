@@ -94,8 +94,16 @@ const alarms = computed(() => {
   else if (s.protect_latched) out.push('保护锁存中，需故障复归')
   if (s.safe_zero_active) out.push(`安全清零中，${s.safe_zero_remaining_s} 秒后停机`)
   if (s.grid_mode_mismatch) out.push('各单元并离网状态不一致')
+  for (const u of s.units) {
+    if (u.chg_blocked || u.dis_blocked) out.push(`单元 ${u.id} ${blockName(u)}：${u.block_reasons.join('；')}`)
+  }
   return out
 })
+
+function blockName(u: { chg_blocked: boolean; dis_blocked: boolean }) {
+  return u.chg_blocked && u.dis_blocked ? '禁充禁放' : u.chg_blocked ? '禁充' : u.dis_blocked ? '禁放' : '正常'
+}
+const hasBms = computed(() => status.value?.units.some((u) => u.bms_available !== null) ?? false)
 
 const lastCommand = computed(() => {
   const s = status.value
@@ -163,7 +171,7 @@ defineExpose({ send, sendPSet, refresh })
       <div class="table-scroll">
         <table>
           <thead>
-            <tr><th>单元</th><th>状态</th><th class="r">有功 kW</th><th class="r">分配 kW</th><th class="r">无功 kvar</th><th class="r">SOC %</th><th>运行</th><th>并离网</th></tr>
+            <tr><th>单元</th><th>状态</th><th class="r">有功 kW</th><th class="r">分配 kW</th><th class="r">无功 kvar</th><th class="r">SOC %</th><th>运行</th><th>并离网</th><th>充放闭锁</th><th>告警</th><template v-if="hasBms"><th class="r">单体电压 V</th><th class="r">最高温度 ℃</th></template></tr>
           </thead>
           <tbody>
             <tr v-for="u in status.units" :key="u.id">
@@ -172,9 +180,15 @@ defineExpose({ send, sendPSet, refresh })
               <td class="r num">{{ fmt(u.p) }}</td>
               <td class="r num">{{ fmt(u.p_alloc) }}</td>
               <td class="r num">{{ fmt(u.q) }}</td>
-              <td class="r num">{{ fmt(u.soc) }}</td>
+              <td class="r num">{{ u.no_battery_data ? '无数据' : fmt(u.soc) }}</td>
               <td>{{ u.running === null ? '—' : u.running ? '是' : '否' }}</td>
               <td>{{ u.off_grid === null ? '—' : u.off_grid ? '离网' : '并网' }}</td>
+              <td :title="u.block_reasons.join('；')"><span :class="{ bad: u.chg_blocked || u.dis_blocked }">{{ blockName(u) }}</span></td>
+              <td :title="u.alarms.join('、')"><span v-if="u.alarm_level" class="lvl" :class="`l${u.alarm_level}`">{{ u.alarm_level }} 级 · {{ u.alarms.length }} 项</span><span v-else class="dim">—</span></td>
+              <template v-if="hasBms">
+                <td class="r num">{{ u.bms_available === false ? '不可用' : u.cell_v_min == null ? '—' : `${u.cell_v_min.toFixed(3)} / ${u.cell_v_max?.toFixed(3) ?? '—'}` }}</td>
+                <td class="r num">{{ fmt(u.cell_t_max) }}</td>
+              </template>
             </tr>
           </tbody>
         </table>
@@ -269,6 +283,10 @@ th.r, td.r { text-align: right; }
 .health.h0 { color: var(--ok); } .health.h0:before { background: var(--ok); }
 .health.h2 { color: var(--warn); } .health.h2:before { background: var(--warn); }
 .health.h1, .health.h3 { color: var(--text-dim); }
+.bad { color: var(--warn); }
+.lvl { padding: 1px 8px; border-radius: 5px; font-size: 12px; }
+.lvl.l1 { color: #f3c66f; background: #f3c66f14; }
+.lvl.l2, .lvl.l3 { color: var(--warn); background: var(--warn-glow); }
 .ops { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .op-group { margin: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
 .op-group .dim { margin: 8px 0 0; }

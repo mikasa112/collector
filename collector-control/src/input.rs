@@ -10,8 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 use collector_core::center::DataCenter;
 use collector_core::core::point::COMM_STATUS_ID;
 
-use crate::config::{Binding, ControlConfig, GridConfig, UnitConfig};
-use crate::model::{GridState, Health, LinkStat, StationState, Totals, UnitState};
+use crate::config::{BatteryData, Binding, ControlConfig, GridConfig, UnitConfig};
+use crate::model::{BmsState, GridState, Health, LinkStat, StationState, Totals, UnitState};
 
 /// 滑动平均权重：越大越跟随最近的采集间隔。
 const LINK_EWMA_ALPHA: f64 = 0.2;
@@ -68,6 +68,11 @@ impl Sampler {
             .iter()
             .map(|g| &g.device)
             .chain(cfg.units.iter().map(|u| &u.device))
+            .chain(
+                cfg.units
+                    .iter()
+                    .filter_map(|u| u.bms.as_ref()?.device.as_ref()),
+            )
         {
             self.links
                 .entry(device.clone())
@@ -78,7 +83,7 @@ impl Sampler {
         let units: Vec<_> = cfg
             .units
             .iter()
-            .map(|u| sample_unit(center, u, stale(u.stale_after_ms, &cfg), now))
+            .map(|u| sample_unit(center, u, &cfg, now))
             .collect();
         let grid = cfg
             .grid
@@ -94,6 +99,15 @@ impl Sampler {
             }
             if u.health == Health::Unbound {
                 blockers.push(format!("单元 {} 点位未绑定", u.id));
+            }
+        }
+        for u in &cfg.units {
+            let declared = u.battery_data == BatteryData::None;
+            if !declared && u.points.soc.is_none() && u.bms.is_none() {
+                blockers.push(format!(
+                    "单元 {} 未配置 SOC 或 BMS 数据；确无电池数据时请设置 battery_data 为 none",
+                    u.id
+                ));
             }
         }
         if let Some(g) = &grid {
@@ -206,9 +220,10 @@ impl<'a> Batch<'a> {
 fn sample_unit(
     center: &DataCenter,
     unit: &UnitConfig,
-    stale_after: Duration,
+    cfg: &ControlConfig,
     now: Instant,
 ) -> UnitState {
+    let stale_after = stale(unit.stale_after_ms, cfg);
     let mut state = UnitState {
         id: unit.id.clone(),
         device: unit.device.clone(),
@@ -225,7 +240,22 @@ fn sample_unit(
         p_max_chg: None,
         p_alloc: None,
         q_alloc: None,
+        bms: None,
+        alarm_level: 0,
+        alarms: Vec::new(),
+        chg_blocked: false,
+        dis_blocked: false,
+        block_reasons: Vec::new(),
+        no_battery_data: unit.battery_data == BatteryData::None,
     };
+    // 直连 BMS 的数据与单元设备无关，单元离线时也照常读取，供界面查看。
+    let external_bms = unit
+        .bms
+        .as_ref()
+        .filter(|b| b.device.as_deref().is_some_and(|d| d != unit.device));
+    if let Some(bms) = external_bms {
+        state.bms = Some(sample_external_bms(center, bms, unit, cfg, now));
+    }
     if let Err(reason) = device_status(center, &unit.device, stale_after, now) {
         state.health = Health::Offline;
         state.reason = Some(reason);
@@ -254,6 +284,47 @@ fn sample_unit(
         }
     }
     state.running = b.get(&pts.run_state).map(|v| v != 0.0);
+    // 经 PCS 转发的 BMS 点与单元其余点一样：缺失算未绑定，质量不可用算离线。
+    if let Some(bms) = unit.bms.as_ref().filter(|_| external_bms.is_none()) {
+        let mut v = read_bms(&bms.points, |binding| b.get(binding));
+        v.available = true;
+        state.bms = Some(v);
+    }
+    let mut alarm_unknown = Vec::new();
+    for a in &pts.alarms {
+        let device = a.device(unit);
+        let raw = if device == unit.device {
+            match center.read_by_key(device, &a.key) {
+                None => {
+                    b.missing.push(&a.key);
+                    continue;
+                }
+                Some(p) if p.quality.is_bad() => {
+                    b.unusable.push(format!("{}: 质量不可用", a.key));
+                    continue;
+                }
+                Some(p) => p.value.as_f64().ok(),
+            }
+        } else if device_status(center, device, stale_after, now).is_ok() {
+            center
+                .read_by_key(device, &a.key)
+                .filter(|p| !p.quality.is_bad())
+                .and_then(|p| p.value.as_f64().ok())
+        } else {
+            None
+        };
+        match raw {
+            Some(raw) if a.active(raw) => {
+                state.alarm_level = state.alarm_level.max(a.level);
+                state.alarms.push(a.name.clone());
+            }
+            Some(_) => {}
+            None => alarm_unknown.push(a.name.as_str()),
+        }
+    }
+    if !alarm_unknown.is_empty() {
+        tracing::debug!(unit = %unit.id, alarms = ?alarm_unknown, "告警点暂不可读");
+    }
 
     if !b.missing.is_empty() {
         state.health = Health::Unbound;
@@ -264,6 +335,29 @@ fn sample_unit(
     } else if fault.is_some_and(|f| f != 0.0) {
         state.health = Health::Faulted;
         state.reason = Some("设备故障".into());
+    } else if state.alarm_level >= 3 {
+        // 3 级：禁充禁放并锁存，与设备故障同样处理，需故障复归。
+        let names: Vec<_> = pts
+            .alarms
+            .iter()
+            .filter(|a| a.level >= 3 && state.alarms.contains(&a.name))
+            .map(|a| a.name.as_str())
+            .collect();
+        state.health = Health::Faulted;
+        state.reason = Some(format!("3 级故障: {}", names.join("、")));
+    }
+    if let Some(bms) = state.bms.as_ref().filter(|b| b.available) {
+        // 没有单元 SOC 时用 BMS SOC；可充/可放取 PCS 与 BMS 两者中较小的。
+        if state.soc.is_none() {
+            state.soc = bms.soc;
+        }
+        let (chg, dis) = bms.p_limits();
+        let min = |a: Option<f64>, b: Option<f64>| match (a, b) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        state.p_max_chg = min(state.p_max_chg.map(f64::abs), chg);
+        state.p_max_dis = min(state.p_max_dis, dis);
     }
     if state.health != Health::Online && state.health != Health::Faulted {
         // 不可信的单元不输出任何数值。
@@ -277,6 +371,70 @@ fn sample_unit(
         state.running = None;
     }
     state
+}
+
+fn read_bms<'a>(
+    p: &'a crate::config::BmsPoints,
+    mut get: impl FnMut(&'a Option<Binding>) -> Option<f64>,
+) -> BmsState {
+    BmsState {
+        available: false,
+        reason: None,
+        state: get(&p.state),
+        soc: get(&p.soc),
+        chg_i_limit: get(&p.chg_i_limit),
+        dis_i_limit: get(&p.dis_i_limit),
+        chg_p_limit: get(&p.chg_p_limit),
+        dis_p_limit: get(&p.dis_p_limit),
+        chg_energy: get(&p.chg_energy),
+        dis_energy: get(&p.dis_energy),
+        v_total: get(&p.v_total),
+        i_total: get(&p.i_total),
+        cell_soc_max: get(&p.cell_soc_max),
+        cell_soc_min: get(&p.cell_soc_min),
+        cell_v_max: get(&p.cell_v_max),
+        cell_v_min: get(&p.cell_v_min),
+        cell_t_max: get(&p.cell_t_max),
+        cell_t_min: get(&p.cell_t_min),
+    }
+}
+
+/// 直连 BMS：设备不可用或任一映射点缺失/不可用时整体不可用，不使用部分数据。
+fn sample_external_bms(
+    center: &DataCenter,
+    bms: &crate::config::BmsConfig,
+    unit: &UnitConfig,
+    cfg: &ControlConfig,
+    now: Instant,
+) -> BmsState {
+    let device = bms.device(unit);
+    if let Err(reason) = device_status(center, device, stale(bms.stale_after_ms, cfg), now) {
+        return BmsState {
+            reason: Some(reason),
+            ..BmsState::default()
+        };
+    }
+    let mut b = Batch {
+        center,
+        device,
+        missing: Vec::new(),
+        unusable: Vec::new(),
+    };
+    let mut v = read_bms(&bms.points, |binding| b.get(binding));
+    if b.missing.is_empty() && b.unusable.is_empty() {
+        v.available = true;
+        v
+    } else {
+        let mut why = Vec::new();
+        if !b.missing.is_empty() {
+            why.push(format!("点位缺失: {}", b.missing.join(", ")));
+        }
+        why.extend(b.unusable);
+        BmsState {
+            reason: Some(why.join("; ")),
+            ..BmsState::default()
+        }
+    }
 }
 
 fn sample_grid(

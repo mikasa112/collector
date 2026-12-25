@@ -48,6 +48,57 @@ pub struct UnitState {
     pub p_alloc: Option<f64>,
     /// 本周期分配给该单元的无功设定（kvar）。
     pub q_alloc: Option<f64>,
+    /// BMS 数据；未配置 `bms` 时为 None。
+    pub bms: Option<BmsState>,
+    /// 当前生效的最高告警等级：0 无，1–3 见 `AlarmBinding`。
+    pub alarm_level: u8,
+    /// 当前生效的告警名称。
+    pub alarms: Vec<String>,
+    /// 由告警等级、单体电压/温度得出的禁充、禁放（控制器填写）。
+    pub chg_blocked: bool,
+    pub dis_blocked: bool,
+    /// 禁充/禁放的原因。
+    pub block_reasons: Vec<String>,
+    /// 单元声明没有电池数据（`battery_data: none`）。
+    pub no_battery_data: bool,
+}
+
+/// BMS 上送量（内部单位）。`available = false` 时 BMS 数据不可用，其余字段均为 None。
+#[derive(Debug, Clone, Default)]
+pub struct BmsState {
+    pub available: bool,
+    pub reason: Option<String>,
+    pub state: Option<f64>,
+    pub soc: Option<f64>,
+    pub chg_i_limit: Option<f64>,
+    pub dis_i_limit: Option<f64>,
+    pub chg_p_limit: Option<f64>,
+    pub dis_p_limit: Option<f64>,
+    pub chg_energy: Option<f64>,
+    pub dis_energy: Option<f64>,
+    pub v_total: Option<f64>,
+    pub i_total: Option<f64>,
+    pub cell_soc_max: Option<f64>,
+    pub cell_soc_min: Option<f64>,
+    pub cell_v_max: Option<f64>,
+    pub cell_v_min: Option<f64>,
+    pub cell_t_max: Option<f64>,
+    pub cell_t_min: Option<f64>,
+}
+
+impl BmsState {
+    /// BMS 允许的充、放电功率（kW）：优先用功率限值，没有时用 电流限值 × 总电压。
+    pub fn p_limits(&self) -> (Option<f64>, Option<f64>) {
+        let from_i = |i: Option<f64>| Some(i?.abs() * self.v_total?.abs() / 1000.0);
+        (
+            self.chg_p_limit
+                .map(f64::abs)
+                .or_else(|| from_i(self.chg_i_limit)),
+            self.dis_p_limit
+                .map(f64::abs)
+                .or_else(|| from_i(self.dis_i_limit)),
+        )
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -366,6 +417,10 @@ pub mod protect_code {
     pub const GRID_LOST: u32 = 1 << 2;
     /// 远程给定超时（安全清零）
     pub const REMOTE_TIMEOUT: u32 = 1 << 3;
+    /// 有单元禁充（2 级告警、单体电压/温度越限或 BMS 数据不可用）
+    pub const CHARGE_BLOCKED: u32 = 1 << 4;
+    /// 有单元禁放
+    pub const DISCHARGE_BLOCKED: u32 = 1 << 5;
 }
 
 /// 控制运行时对外发布的状态。

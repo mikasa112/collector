@@ -19,7 +19,6 @@
         "q_set": "constPwrReactivePwrExp3P3W",
         "p_max_dis": "bmsAllowDischargePwr",
         "p_max_chg": "bmsAllowChargingPwr",
-        "soc": "bmsSoc",
         "fault": "overallFaultStat",
         "run_state": "operatingStat",
         "run_cmd": "deviceStartup",
@@ -32,7 +31,8 @@
       },
       "p_rated_kw": 125.0,
       "s_rated_kva": 138.0,
-      "sign_confirmed": false
+      "sign_confirmed": false,
+      "battery_data": "none"
     }
   ]
 }
